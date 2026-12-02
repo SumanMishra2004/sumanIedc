@@ -102,8 +102,8 @@ function StatCardItem({ stat }: { stat: StatCard }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 interface VelocityMarqueeProps {
-  subtitle?: string;
-  title?: string;
+  subtitle?: string | null;
+  title?: string | null;
   stats?: any[] | null;
 }
 

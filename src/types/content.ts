@@ -3,6 +3,20 @@
  * Now used as plain data-shape contracts for static/DB-driven content.
  */
 
+export interface StatItem {
+  value: string;
+  suffix?: string;
+  prefix?: string;
+  label: string;
+  sub?: string;
+}
+
+export interface MarqueeStatItem {
+  value: string;
+  label: string;
+  icon?: string;
+}
+
 export interface HomePageData {
   heroBackground: string | null;
   heroTagline: string | null;
@@ -11,6 +25,14 @@ export interface HomePageData {
   aboutHeading: string | null;
   aboutBody: string | null;
   aboutCtaLabel: string | null;
+  /** Stats strip below the hero */
+  stats?: StatItem[] | null;
+  /** Marquee section subtitle (small eyebrow text) */
+  marqueeSubtitle?: string | null;
+  /** Marquee section title */
+  marqueeTitle?: string | null;
+  /** Stat cards scrolling in the marquee */
+  marqueeStats?: MarqueeStatItem[] | null;
 }
 
 export interface MilestoneData {
