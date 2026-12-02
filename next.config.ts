@@ -24,11 +24,6 @@ const nextConfig: NextConfig = {
         hostname: 'api.dicebear.com',
       },
       {
-        // Sanity image CDN
-        protocol: 'https',
-        hostname: 'cdn.sanity.io',
-      },
-      {
         // Cloudinary (used in existing hardcoded slides)
         protocol: 'https',
         hostname: 'res.cloudinary.com',

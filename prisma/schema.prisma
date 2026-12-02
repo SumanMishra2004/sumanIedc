@@ -3,12 +3,12 @@ generator client {
 }
 
 datasource db {
-  provider = "cockroachdb"
+  provider = "mongodb"
 }
 
 model Account {
-  id                String  @id @default(cuid())
-  userId            String  @map("user_id")
+  id                String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String  @map("user_id") @db.ObjectId
   type              String
   provider          String
   providerAccountId String  @map("provider_account_id")
@@ -26,9 +26,9 @@ model Account {
 }
 
 model Session {
-  id           String   @id @default(cuid())
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
   sessionToken String   @unique @map("session_token")
-  userId       String   @map("user_id")
+  userId       String   @map("user_id") @db.ObjectId
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -37,7 +37,7 @@ model Session {
 
 /// Pre-register emails with a specific role so they receive it on first login.
 model SpecialUser {
-  id    String   @id @default(cuid())
+  id    String   @id @default(auto()) @map("_id") @db.ObjectId
   email String   @unique
   role  UserRole @default(FACULTY)
 
@@ -45,6 +45,7 @@ model SpecialUser {
 }
 
 model VerificationToken {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
   identifier String
   token      String
   expires    DateTime
@@ -54,6 +55,7 @@ model VerificationToken {
 }
 
 model PasswordResetToken {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
   identifier String
   token      String
   expires    DateTime
@@ -63,7 +65,7 @@ model PasswordResetToken {
 }
 
 model User {
-  id                   String                       @id @default(cuid())
+  id                   String                       @id @default(auto()) @map("_id") @db.ObjectId
   name                 String?
   email                String?                      @unique
   emailVerified        DateTime?                    @map("email_verified")
@@ -117,7 +119,7 @@ model User {
 }
 
 model BookChapter {
-  id                String                     @id @default(cuid())
+  id                String                     @id @default(auto()) @map("_id") @db.ObjectId
   title             String
   abstract          String?
   imageUrl          String?
@@ -143,9 +145,9 @@ model BookChapter {
 }
 
 model BookChapterStudentAuthor {
-  id            String      @id @default(cuid())
-  bookChapterId String      @map("book_chapter_id")
-  userId        String      @map("user_id")
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId String      @map("book_chapter_id") @db.ObjectId
+  userId        String      @map("user_id") @db.ObjectId
   bookChapter   BookChapter @relation("studentAuthors", fields: [bookChapterId], references: [id], onDelete: Cascade)
   user          User        @relation("studentAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -153,13 +155,11 @@ model BookChapterStudentAuthor {
 }
 
 model BookChapterTeacherAuthor {
-  id                    String                    @id @default(cuid())
-  bookChapterId         String                    @map("book_chapter_id")
-  /// null when faculty is unlisted (not yet a platform user)
-  userId                String?                   @map("user_id")
-  /// ACCEPTED for registered faculty; PENDING/REJECTED for unlisted faculty
+  id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId         String                    @map("book_chapter_id") @db.ObjectId
+  userId                String?                   @map("user_id") @db.ObjectId
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
-  verificationRequestId String?                   @map("verification_request_id")
+  verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
   bookChapter           BookChapter               @relation("facultyAuthors", fields: [bookChapterId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -167,7 +167,7 @@ model BookChapterTeacherAuthor {
 }
 
 model Copyright {
-  id               String                   @id @default(cuid())
+  id               String                   @id @default(auto()) @map("_id") @db.ObjectId
   regNo            String
   title            String
   abstract         String?
@@ -193,9 +193,9 @@ model Copyright {
 }
 
 model CopyrightStudentAuthor {
-  id          String    @id @default(cuid())
-  copyrightId String    @map("copyright_id")
-  userId      String    @map("user_id")
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  copyrightId String    @map("copyright_id") @db.ObjectId
+  userId      String    @map("user_id") @db.ObjectId
   copyright   Copyright @relation("studentCopyrightAuthors", fields: [copyrightId], references: [id], onDelete: Cascade)
   user        User      @relation("studentCopyrightAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -203,11 +203,11 @@ model CopyrightStudentAuthor {
 }
 
 model CopyrightTeacherAuthor {
-  id                    String                    @id @default(cuid())
-  copyrightId           String                    @map("copyright_id")
-  userId                String?                   @map("user_id")
+  id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
+  copyrightId           String                    @map("copyright_id") @db.ObjectId
+  userId                String?                   @map("user_id") @db.ObjectId
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
-  verificationRequestId String?                   @map("verification_request_id")
+  verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
   copyright             Copyright                 @relation("facultyCopyrightAuthors", fields: [copyrightId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyCopyrightAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -215,7 +215,7 @@ model CopyrightTeacherAuthor {
 }
 
 model Journal {
-  id               String                 @id @default(cuid())
+  id               String                 @id @default(auto()) @map("_id") @db.ObjectId
   serialNo         String                 @unique
   title            String
   journalName      String
@@ -251,9 +251,9 @@ model Journal {
 }
 
 model JournalStudentAuthor {
-  id        String  @id @default(cuid())
-  journalId String  @map("journal_id")
-  userId    String  @map("user_id")
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  journalId String  @map("journal_id") @db.ObjectId
+  userId    String  @map("user_id") @db.ObjectId
   journal   Journal @relation("studentJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
   user      User    @relation("studentJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -261,12 +261,12 @@ model JournalStudentAuthor {
 }
 
 model JournalTeacherAuthor {
-  id                    String                    @id @default(cuid())
-  journalId             String                    @map("journal_id")
-  userId                String?                   @map("user_id")
+  id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
+  journalId             String                    @map("journal_id") @db.ObjectId
+  userId                String?                   @map("user_id") @db.ObjectId
   role                  JournalFacultyRole        @default(CO_PI)
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
-  verificationRequestId String?                   @map("verification_request_id")
+  verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
   journal               Journal                   @relation("facultyJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -274,7 +274,7 @@ model JournalTeacherAuthor {
 }
 
 model Patent {
-  id              String                @id @default(cuid())
+  id              String                @id @default(auto()) @map("_id") @db.ObjectId
   title           String
   keywords        String[]
   grantedPatentNo String?
@@ -301,9 +301,9 @@ model Patent {
 }
 
 model PatentStudentAuthor {
-  id       String @id @default(cuid())
-  patentId String @map("patent_id")
-  userId   String @map("user_id")
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  patentId String @map("patent_id") @db.ObjectId
+  userId   String @map("user_id") @db.ObjectId
   patent   Patent @relation("studentPatentAuthors", fields: [patentId], references: [id], onDelete: Cascade)
   user     User   @relation("studentPatentAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -311,11 +311,11 @@ model PatentStudentAuthor {
 }
 
 model PatentTeacherAuthor {
-  id                    String                    @id @default(cuid())
-  patentId              String                    @map("patent_id")
-  userId                String?                   @map("user_id")
+  id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
+  patentId              String                    @map("patent_id") @db.ObjectId
+  userId                String?                   @map("user_id") @db.ObjectId
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
-  verificationRequestId String?                   @map("verification_request_id")
+  verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
   patent                Patent                    @relation("facultyPatentAuthors", fields: [patentId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyPatentAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -323,7 +323,7 @@ model PatentTeacherAuthor {
 }
 
 model Conference {
-  id                  String                    @id @default(cuid())
+  id                  String                    @id @default(auto()) @map("_id") @db.ObjectId
   conferenceName      String
   mode                ConferenceMode            @default(OFFLINE)
   abstract            String?
@@ -351,9 +351,9 @@ model Conference {
 }
 
 model ConferenceStudentAuthor {
-  id           String     @id @default(cuid())
-  conferenceId String     @map("conference_id")
-  userId       String     @map("user_id")
+  id           String     @id @default(auto()) @map("_id") @db.ObjectId
+  conferenceId String     @map("conference_id") @db.ObjectId
+  userId       String     @map("user_id") @db.ObjectId
   conference   Conference @relation("studentConferenceAuthors", fields: [conferenceId], references: [id], onDelete: Cascade)
   user         User       @relation("studentConferenceAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -361,11 +361,11 @@ model ConferenceStudentAuthor {
 }
 
 model ConferenceTeacherAuthor {
-  id                    String                    @id @default(cuid())
-  conferenceId          String                    @map("conference_id")
-  userId                String?                   @map("user_id")
+  id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
+  conferenceId          String                    @map("conference_id") @db.ObjectId
+  userId                String?                   @map("user_id") @db.ObjectId
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
-  verificationRequestId String?                   @map("verification_request_id")
+  verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
   conference            Conference                @relation("facultyConferenceAuthors", fields: [conferenceId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyConferenceAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -373,7 +373,7 @@ model ConferenceTeacherAuthor {
 }
 
 model GrantIn {
-  id                  String                 @id @default(cuid())
+  id                  String                 @id @default(auto()) @map("_id") @db.ObjectId
   projectCode         String?
   grantInStatus       GrantInStatus          @default(APPLIED)
   applicationDate     DateTime?
@@ -394,7 +394,7 @@ model GrantIn {
 }
 
 model GrantInBill {
-  id             String     @id @default(cuid())
+  id             String     @id @default(auto()) @map("_id") @db.ObjectId
   fileId         String     @unique
   fileUrl        String?
   billType       BillType   @default(OTHER)
@@ -403,8 +403,8 @@ model GrantInBill {
   billStatus     BillStatus @default(PENDING)
   billDate       DateTime   @default(now())
   amount         Float?
-  userId         String
-  grantInId      String
+  userId         String     @db.ObjectId
+  grantInId      String     @db.ObjectId
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
   grantIn        GrantIn    @relation(fields: [grantInId], references: [id], onDelete: Cascade)
@@ -414,14 +414,14 @@ model GrantInBill {
 }
 
 model GrantInMapping {
-  id              String          @id @default(cuid())
+  id              String          @id @default(auto()) @map("_id") @db.ObjectId
   publicationType PublicationType
-  grantInId       String
-  patentId        String?
-  journalId       String?
-  conferenceId    String?
-  bookChapterId   String?
-  copyrightId     String?
+  grantInId       String          @db.ObjectId
+  patentId        String?         @db.ObjectId
+  journalId       String?         @db.ObjectId
+  conferenceId    String?         @db.ObjectId
+  bookChapterId   String?         @db.ObjectId
+  copyrightId     String?         @db.ObjectId
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
   bookChapter     BookChapter?    @relation(fields: [bookChapterId], references: [id], onDelete: Cascade)
@@ -435,9 +435,9 @@ model GrantInMapping {
 }
 
 model GrantInStudentAuthor {
-  id        String  @id @default(cuid())
-  grantInId String  @map("grant_in_id")
-  userId    String  @map("user_id")
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  grantInId String  @map("grant_in_id") @db.ObjectId
+  userId    String  @map("user_id") @db.ObjectId
   grantIn   GrantIn @relation("studentGrantInAuthors", fields: [grantInId], references: [id], onDelete: Cascade)
   user      User    @relation("studentGrantInAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -445,12 +445,12 @@ model GrantInStudentAuthor {
 }
 
 model GrantInTeacherAuthor {
-  id                    String                    @id @default(cuid())
-  grantInId             String                    @map("grant_in_id")
-  userId                String?                   @map("user_id")
+  id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
+  grantInId             String                    @map("grant_in_id") @db.ObjectId
+  userId                String?                   @map("user_id") @db.ObjectId
   role                  GrantInRole
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
-  verificationRequestId String?                   @map("verification_request_id")
+  verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
   grantIn               GrantIn                   @relation("facultyGrantInAuthors", fields: [grantInId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyGrantInAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -459,7 +459,7 @@ model GrantInTeacherAuthor {
 
 /// Single reusable verification request model covering all research types.
 model FacultyVerificationRequest {
-  id                String                    @id @default(cuid())
+  id                String                    @id @default(auto()) @map("_id") @db.ObjectId
   researchType      ResearchType
   /// ID of the related research record (journal, patent, etc.)
   researchId        String                    @map("research_id")
@@ -481,9 +481,9 @@ model FacultyVerificationRequest {
   overrideBy        String?                   @map("override_by")
   overrideAt        DateTime?                 @map("override_at")
   overrideReason    String?                   @map("override_reason")
-  requestedById     String                    @map("requested_by_id")
+  requestedById     String                    @map("requested_by_id") @db.ObjectId
   /// Populated when the faculty registers/links their account later
-  linkedFacultyId   String?                   @map("linked_faculty_id")
+  linkedFacultyId   String?                   @map("linked_faculty_id") @db.ObjectId
   createdAt         DateTime                  @default(now()) @map("created_at")
   updatedAt         DateTime                  @updatedAt @map("updated_at")
   linkedFaculty     User?                     @relation("linkedVerifications", fields: [linkedFacultyId], references: [id])
@@ -497,7 +497,7 @@ model FacultyVerificationRequest {
 }
 
 model Certificate {
-  id                String            @id @default(cuid())
+  id                String            @id @default(auto()) @map("_id") @db.ObjectId
   title             String
   description       String?
   keywords          String[]
@@ -506,7 +506,7 @@ model Certificate {
   dateOfCompletion  DateTime
   remark            String?
   isPublic          Boolean           @default(true)
-  userId            String            @map("user_id")
+  userId            String            @map("user_id") @db.ObjectId
   createdAt         DateTime          @default(now()) @map("created_at")
   updatedAt         DateTime          @updatedAt @map("updated_at")
   certificateStatus CertificateStatus @default(SUBMITTED)
@@ -517,7 +517,7 @@ model Certificate {
 }
 
 model FDP {
-  id            String    @id @default(cuid())
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
   title         String
   description   String?
   keywords      String[]
@@ -527,7 +527,7 @@ model FDP {
   topic         String?
   duration      String?
   remark        String?
-  userId        String    @map("user_id")
+  userId        String    @map("user_id") @db.ObjectId
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
   isPublic      Boolean   @default(false)
@@ -539,7 +539,7 @@ model FDP {
 }
 
 model Achievement {
-  id                String            @id @default(cuid())
+  id                String            @id @default(auto()) @map("_id") @db.ObjectId
   title             String
   description       String
   category          String?
@@ -549,7 +549,7 @@ model Achievement {
   achievementStatus AchievementStatus @default(SUBMITTED)
   isPublic          Boolean           @default(false)
   updateComment     String?
-  userId            String            @map("user_id")
+  userId            String            @map("user_id") @db.ObjectId
   createdAt         DateTime          @default(now()) @map("created_at")
   updatedAt         DateTime          @updatedAt @map("updated_at")
   user              User              @relation("userAchievements", fields: [userId], references: [id], onDelete: Cascade)
@@ -558,8 +558,8 @@ model Achievement {
 }
 
 model Notification {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @map("user_id") @db.ObjectId
   title     String
   message   String
   type      String
@@ -572,7 +572,7 @@ model Notification {
 }
 
 model Event {
-  id               String      @id @default(cuid())
+  id               String      @id @default(auto()) @map("_id") @db.ObjectId
   name             String
   posterUrl        String?
   registrationCost Float?
@@ -590,28 +590,18 @@ model Event {
 }
 
 /// Append-only audit trail for every significant system action.
-/// Normal users must never be able to delete or modify audit records.
 model AuditLog {
-  id           String   @id @default(cuid())
-  /// The user who performed the action (null for anonymous/system actions)
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
   actorId      String?  @map("actor_id")
   actorEmail   String?  @map("actor_email")
   actorRole    String?  @map("actor_role")
-  /// The action that was performed (e.g. RESEARCH_PUBLISHED, ROLE_CHANGED)
   action       String
-  /// Resource type (e.g. Journal, Achievement, GrantIn, User)
   resourceType String   @map("resource_type")
-  /// ID of the affected resource
   resourceId   String   @map("resource_id")
-  /// JSON snapshot of old value (for updates/status changes)
   oldValue     Json?    @map("old_value")
-  /// JSON snapshot of new value
   newValue     Json?    @map("new_value")
-  /// Human-readable reason / override justification
   reason       String?
-  /// Client IP (best-effort — populated from x-forwarded-for)
   ipAddress    String?  @map("ip_address")
-  /// Any extra structured metadata
   metadata     Json?
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -808,7 +798,6 @@ enum EventStatus {
   ARCHIVED
 }
 
-/// Audit action constants — keep in sync with src/lib/audit.ts
 enum JournalFacultyRole {
   PI
   CO_PI
@@ -848,8 +837,4 @@ enum AuditAction {
   GRANT_MAPPING_DELETED
   ADMIN_OVERRIDE
   SUPERADMIN_OVERRIDE
-}
-
-enum crdb_internal_region {
-  aws_ap_south_1 @map("aws-ap-south-1")
 }

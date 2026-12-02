@@ -8,7 +8,6 @@ import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
-import { loginRateLimiter, registerRateLimiter } from '@/lib/rate-limiter'
 import { verifyTurnstileToken } from '@/lib/turnstile'
 import { generateVerificationToken, generatePasswordResetToken } from '@/lib/tokens'
 import { sendVerificationEmail, sendPasswordResetEmail } from '@/lib/mail'
@@ -27,11 +26,6 @@ export async function loginAction(formData: FormData) {
   if (!turnstileToken) return { error: 'CAPTCHA is required' }
   const isHuman = await verifyTurnstileToken(turnstileToken)
   if (!isHuman) return { error: 'Invalid CAPTCHA' }
-
-  const ip = (await headers()).get('x-forwarded-for') ?? 'unknown'
-  const rateLimitKey = `${ip}:${raw.email}`
-  const { success: allowed } = await loginRateLimiter.limit(rateLimitKey)
-  if (!allowed) return { error: 'Too many login attempts. Please try again later.' }
 
   try {
     await signIn('credentials', {
@@ -76,8 +70,6 @@ export async function registerAction(formData: FormData) {
   if (!isHuman) return { error: 'Invalid CAPTCHA' }
 
   const ip = (await headers()).get('x-forwarded-for') ?? 'unknown'
-  const { success: allowed } = await registerRateLimiter.limit(ip)
-  if (!allowed) return { error: 'Too many registration attempts. Please try again later.' }
 
   // Validate form data
   const parsed = SignUpSchema.safeParse(raw)
@@ -298,10 +290,8 @@ export async function forgotPasswordAction(formData: FormData): Promise<{ succes
     const isHuman = await verifyTurnstileToken(turnstileToken)
     if (!isHuman) return { error: 'Invalid CAPTCHA' }
 
-    // Rate limiting
+    // Rate limiting removed
     const ip = (await headers()).get('x-forwarded-for') ?? 'unknown'
-    const { success: allowed } = await loginRateLimiter.limit(`forgot:${ip}`)
-    if (!allowed) return { error: 'Too many requests. Please try again later.' }
 
     const user = await prisma.user.findUnique({
       where: { email: parsed.data.email }

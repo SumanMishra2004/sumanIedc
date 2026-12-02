@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { gsap } from "gsap";
-import type { GallerySlideData } from "../../../sanity/lib/queries";
-import { urlFor } from "../../../sanity/lib/image";
+import type { GallerySlideData } from "@/types/content";
 
 // ─── Fallback slides (used when Sanity has no data yet) ───────────────────────
 const FALLBACK_SLIDES: GallerySlideData[] = [
@@ -75,7 +74,7 @@ const FALLBACK_URLS: string[] = [
 
 function getSlideImageUrl(slide: GallerySlideData, index: number): string {
   if (slide.image) {
-    return urlFor(slide.image).width(1920).quality(85).url();
+    return slide.image;
   }
   return FALLBACK_URLS[index % FALLBACK_URLS.length];
 }

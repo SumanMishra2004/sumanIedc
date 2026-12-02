@@ -5,8 +5,6 @@ import prisma from '@/lib/prisma'
 import argon2 from 'argon2'
 import type { Adapter } from 'next-auth/adapters'
 import { SignInSchema } from '@/lib/validations/auth'
-import { loginRateLimiter } from '@/lib/rate-limiter'
-import { headers } from 'next/headers'
 
 const DEFAULT_NAME = 'New User'
 const DEFAULT_IMAGE = 'https://api.dicebear.com/7.x/initials/svg?seed=User'
@@ -44,29 +42,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const { email, password } = parsed.data
 
-        // ── 2. Rate limiting ──────────────────────────────────────────────
-        // Derive IP from Next.js request headers
-        let ip = 'unknown'
-        try {
-          const hdrs = await headers()
-          ip =
-            hdrs.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-            hdrs.get('x-real-ip') ??
-            'unknown'
-        } catch {
-          // headers() not available in some contexts — silently fall through
-        }
-
-        const rateLimitKey = `${ip}:${email}`
-        const { success: allowed } = await loginRateLimiter.limit(rateLimitKey)
-
-        if (!allowed) {
-          // Return null — the caller will receive an "CredentialsSignin" error
-          // which we map to a generic message to avoid enumeration
-          return null
-        }
-
-        // ── 3. Find user ──────────────────────────────────────────────────
+        // ── 2. Find user ──────────────────────────────────────────────────
         const user = await prisma.user.findUnique({ where: { email } })
 
         // ── 4. Timing-safe dummy verification when user not found ─────────

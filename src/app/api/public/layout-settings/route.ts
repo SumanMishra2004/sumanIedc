@@ -1,49 +1,51 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getHomePageData, getContactPageData } from "../../../../../sanity/lib/queries";
-import { urlFor } from "../../../../../sanity/lib/image";
+import { NextResponse } from "next/server";
 
-export async function GET(req: NextRequest) {
-  try {
-    const [homePageData, contactPageData] = await Promise.all([
-      getHomePageData(),
-      getContactPageData(),
-    ]);
+// Sanity removed — layout settings are now hardcoded.
 
-    if (!homePageData) {
-      return NextResponse.json({ error: "Home page data not found" }, { status: 404 });
-    }
+const navbar = {
+  iemLogoUrl: null,
+  iedcLogoUrl: null,
+  uemLogoUrl: null,
+  links: [
+    { label: "Home", href: "/" },
+    { label: "About Us", href: "/about" },
+    { label: "Research", href: "#" },
+    { label: "Achievements", href: "/achievements" },
+    { label: "Gallery", href: "/gallery" },
+    { label: "Team", href: "/team" },
+    { label: "Contact", href: "/contact" },
+  ],
+};
 
-    // Process image references into absolute urls if possible
-    const iemLogoUrl = homePageData.navbarIemLogo ? urlFor(homePageData.navbarIemLogo).url() : null;
-    const iedcLogoUrl = homePageData.navbarIedcLogo ? urlFor(homePageData.navbarIedcLogo).url() : null;
-    const uemLogoUrl = homePageData.navbarUemLogo ? urlFor(homePageData.navbarUemLogo).url() : null;
+const footer = {
+  wordmark: ["IEDC", "Research", "Lab"],
+  about:
+    "A multidisciplinary research lab at the frontier of computing, AI, and life sciences — shaping tomorrow through rigorous inquiry and bold collaboration.",
+  socials: [
+    { platform: "Twitter", url: "#" },
+    { platform: "LinkedIn", url: "#" },
+    { platform: "GitHub", url: "#" },
+    { platform: "YouTube", url: "#" },
+  ],
+  links: [
+    { label: "About", href: "/about" },
+    { label: "Research", href: "#" },
+    { label: "Achievements", href: "/achievements" },
+    { label: "Gallery", href: "/gallery" },
+    { label: "Team", href: "/team" },
+    { label: "Contact", href: "/contact" },
+  ],
+  contact: {
+    address: "Innovation Block, Research Park, Kolkata 700 001",
+    email: "contact@iedc.edu.in",
+    phone: "+91 98765 43210",
+  },
+};
 
-    const navbar = {
-      iemLogoUrl,
-      iedcLogoUrl,
-      uemLogoUrl,
-      links: homePageData.navbarLinks || null,
-    };
-
-    const footer = {
-      wordmark: homePageData.footerWordmark || null,
-      about: homePageData.footerAbout || null,
-      socials: homePageData.footerSocials || null,
-      links: homePageData.footerLinks || null,
-      contact: contactPageData ? {
-        address: contactPageData.location || null,
-        email: contactPageData.emails?.[0] || null,
-        phone: contactPageData.phones?.[0]?.number || null,
-      } : null,
-    };
-
-    return NextResponse.json({ navbar, footer }, {
-      headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=30",
-      }
-    });
-  } catch (error) {
-    console.error("Error fetching layout settings:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
-  }
+export async function GET() {
+  return NextResponse.json({ navbar, footer }, {
+    headers: {
+      "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=60",
+    },
+  });
 }

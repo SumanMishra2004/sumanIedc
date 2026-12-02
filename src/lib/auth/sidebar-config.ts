@@ -22,7 +22,6 @@ import {
   Users,
   ShieldCheck,
   ScrollText,
-  Sparkles,
   Award,
   FileText,
   Briefcase,
@@ -88,7 +87,6 @@ export type Permission =
   | 'event:publish'
   | 'event:manage'
   | 'audit:view'
-  | 'studio:view'
   | 'system:manage'
 
 export interface SidebarNavItem {
@@ -209,7 +207,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'event:publish',
     'event:manage',
     'audit:view',
-    'studio:view',
   ],
   SUPERADMIN: [
     'profile:view',
@@ -258,7 +255,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'event:publish',
     'event:manage',
     'audit:view',
-    'studio:view',
     'system:manage',
   ],
 }
@@ -490,14 +486,6 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
         permission: 'audit:view',
       },
     ],
-  },
-
-  // ─── Studio ──────────────────────────────────────────────────────────────
-  {
-    title: 'Studio',
-    url: '/studio',
-    icon: Sparkles,
-    permission: 'studio:view',
   },
 ]
 

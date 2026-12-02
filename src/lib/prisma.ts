@@ -1,19 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '@prisma/client'
-
-const ca = process.env.DATABASE_CA_CERT?.replace(/\\n/g, '\n')
-
-const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL!,
-  ssl: ca
-    ? {
-        ca,
-        rejectUnauthorized: true,
-      }
-    : {
-        rejectUnauthorized: true,
-      },
-})
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
@@ -21,9 +6,7 @@ const globalForPrisma = globalThis as unknown as {
 
 export const prisma =
   globalForPrisma.prisma ??
-  new PrismaClient({
-    adapter,
-  })
+  new PrismaClient()
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma
