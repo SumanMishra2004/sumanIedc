@@ -71,7 +71,7 @@ import { Separator } from "@/components/ui/separator";
 import { FilterDialog } from "./journalFilterDialog";
 import { ExportDialog } from "./journalExportDialog";
 
-import { Journal, JournalFilters } from "@/types/journal";
+import { JournalPaper, JournalFilters } from "@/types/journal";
 import {
   Dialog,
   DialogContent,
@@ -184,7 +184,7 @@ const getScopeConfig = (scope: JournalScope) => {
 type WorkflowAction = "accept" | "reject" | "request-update" | "publish" | "resubmit";
 
 interface JournalActionsProps {
-  journal: Journal;
+  journal: JournalPaper;
   onDelete: (id: string) => void;
   onEdit?: (id: string) => void;
   onView?: (id: string) => void;
@@ -247,18 +247,16 @@ const JournalActions = ({
   const isPrivileged = ["EDITOR", "ADMIN", "SUPERADMIN"].includes(role ?? "");
   const isAdminLevel = ["ADMIN", "SUPERADMIN"].includes(role ?? "");
 
-  // Is the current user a PI or any author of this journal?
+  // Authorship checks — no PI role field in new schema; faculty authors can all perform status actions
   const userIsFacultyAuthor = journal.facultyAuthors?.some((fa: any) => fa.userId === userId || fa.user?.id === userId) ?? false;
   const userIsStudentAuthor = journal.studentAuthors?.some((sa: any) => sa.userId === userId || sa.user?.id === userId) ?? false;
-  const userIsPI = journal.facultyAuthors?.some((fa: any) => (fa.userId === userId || fa.user?.id === userId) && fa.role === "PI") ?? false;
   const userIsAuthor = userIsFacultyAuthor || userIsStudentAuthor;
 
-  // Workflow visibility rules (mirrors journalHelpers.ts canUpdateJournalStatus / canPublishJournal / canResubmitJournal)
-  const canAccept = (isPrivileged || userIsPI) && status === "UPLOADED";
-  const canReject = (isPrivileged || userIsPI) && status === "UPLOADED";
-  const canRequestUpdate = (isPrivileged || userIsPI) && status === "UPLOADED";
+  // Workflow visibility rules (mirrors journalHelpers.ts)
+  const canAccept = (isPrivileged || userIsFacultyAuthor) && status === "UPLOADED";
+  const canReject = (isPrivileged || userIsFacultyAuthor) && status === "UPLOADED";
+  const canRequestUpdate = (isPrivileged || userIsFacultyAuthor) && status === "UPLOADED";
   const canPublish = isPrivileged && status === "ACCEPTED";
-  // Only actual authors can resubmit (mirrors canResubmitJournal)
   const canResubmit = status === "UPDATE" && userIsAuthor;
 
   return (
@@ -398,7 +396,7 @@ const JournalActions = ({
       {(
         status === "PUBLISHED"
           ? isAdminLevel
-          : isAdminLevel || userIsPI
+          : isAdminLevel || userIsFacultyAuthor
       ) && (
         <>
           <DropdownMenuSeparator />
@@ -434,7 +432,7 @@ export const createColumns = ({
   onTeacherStatusChange,
   onWorkflowAction,
   session,
-}: ColumnProps): ColumnDef<Journal>[] => [
+}: ColumnProps): ColumnDef<JournalPaper>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -460,11 +458,10 @@ export const createColumns = ({
     enableHiding: false,
   },
   {
-    accessorKey: "serialNo",
-    header: "Serial No",
+    id: "journalId",
+    header: "Journal ID",
     cell: ({ row }) => {
-      const serialNo = row.getValue("serialNo") as string;
-      return <div className="font-mono text-sm font-medium">{serialNo}</div>;
+      return <div className="font-mono text-xs text-muted-foreground">{row.original.id.slice(-8)}</div>;
     },
   },
   {
@@ -499,52 +496,42 @@ export const createColumns = ({
     },
   },
   {
-    accessorKey: "journalName",
-    header: ({ column }) => {
-      return (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-3 data-[state=open]:bg-accent"
-          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-        >
-          Journal Name
-          <ArrowUpDown className="ml-2 h-4 w-4" />
-        </Button>
-      );
-    },
+    id: "journalName",
+    header: ({ column }) => (
+      <Button variant="ghost" size="sm" className="-ml-3 data-[state=open]:bg-accent"
+        onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}>
+        Journal Name <ArrowUpDown className="ml-2 h-4 w-4" />
+      </Button>
+    ),
     cell: ({ row }) => {
-      const journalName = row.getValue("journalName") as string;
-      return <div className="font-medium truncate max-w-48">{journalName}</div>;
+      const jd = (row.original as any).journalDetails;
+      const name = jd?.journalName ?? (row.original as any).journalName ?? "—";
+      return <div className="font-medium truncate max-w-48">{name}</div>;
     },
   },
   {
-    accessorKey: "scope",
+    id: "scope",
     header: "Journal Scope",
     cell: ({ row }) => {
-      const scope = row.getValue("scope") as JournalScope;
+      const jd = (row.original as any).journalDetails;
+      const scope = (jd?.scope ?? (row.original as any).scope ?? "NATIONAL") as JournalScope;
       const config = getScopeConfig(scope);
       return (
-        <Badge
-          variant="outline"
-          className={`${config.bg} ${config.text} ${config.border} font-medium px-2.5 py-1`}
-        >
+        <Badge variant="outline" className={`${config.bg} ${config.text} ${config.border} font-medium px-2.5 py-1`}>
           {scope.replace(/_/g, " ")}
         </Badge>
       );
     },
-    filterFn: (row, id, value) => {
-      return value.includes(row.getValue(id));
-    },
   },
   {
-    accessorKey: "impactFactor",
+    id: "impactFactor",
     header: () => <div className="text-right">Impact Factor</div>,
     cell: ({ row }) => {
-      const impactFactor = row.getValue("impactFactor") as number | null;
+      const jd = (row.original as any).journalDetails;
+      const impactFactor = jd?.impactFactor ?? (row.original as any).impactFactor ?? null;
       return (
         <div className="text-right font-mono text-sm font-medium">
-          {impactFactor !== null ? impactFactor.toFixed(2) : "—"}
+          {impactFactor !== null ? (impactFactor as number).toFixed(2) : "—"}
         </div>
       );
     },
@@ -634,13 +621,12 @@ export const createColumns = ({
     },
   },
   {
-    accessorKey: "publisher",
+    id: "publisher",
     header: "Publisher",
     cell: ({ row }) => {
-      const publisher = row.getValue("publisher") as string | null;
-      return (
-        <div className="text-sm truncate max-w-32">{publisher || "—"}</div>
-      );
+      const jd = (row.original as any).journalDetails;
+      const publisher = jd?.publisher ?? (row.original as any).publisher ?? null;
+      return <div className="text-sm truncate max-w-32">{publisher || "—"}</div>;
     },
   },
   {
@@ -662,7 +648,7 @@ export const createColumns = ({
 // --- Main Component ---
 
 interface JournalTableProps {
-  initialData?: Journal[];
+  initialData?: JournalPaper[];
   initialTotal?: number;
   onRefresh?: () => void;
   session: Session | null;
@@ -674,7 +660,7 @@ export default function JournalTable({
   onRefresh,
   session,
 }: JournalTableProps) {
-  const [data, setData] = React.useState<Journal[]>(initialData);
+  const [data, setData] = React.useState<JournalPaper[]>(initialData);
   const [totalRecords, setTotalRecords] = React.useState(initialTotal);
   const [isLoading, setIsLoading] = React.useState(false);
   const [sorting, setSorting] = React.useState<SortingState>([]);
@@ -1524,7 +1510,7 @@ export default function JournalTable({
                           {journal.title}
                         </h3>
                         <p className="text-xs text-muted-foreground line-clamp-1">
-                          {journal.journalName}
+                          {(journal as any).journalDetails?.journalName ?? (journal as any).journalName}
                         </p>
                         <p className="line-clamp-2 text-sm text-muted-foreground">
                           {journal.abstract || "No description provided."}
@@ -1550,13 +1536,13 @@ export default function JournalTable({
                         </div>
                       </div>
 
-                      {journal.impactFactor && (
+                      {((journal as any).journalDetails?.impactFactor ?? (journal as any).impactFactor) && (
                         <div className="flex items-center gap-2 pt-2 border-t">
                           <span className="text-xs text-muted-foreground">
                             Impact Factor:
                           </span>
                           <span className="font-mono font-semibold text-sm">
-                            {journal.impactFactor.toFixed(2)}
+                            {((journal as any).journalDetails?.impactFactor ?? (journal as any).impactFactor).toFixed(2)}
                           </span>
                         </div>
                       )}
@@ -1568,7 +1554,7 @@ export default function JournalTable({
                           Publisher
                         </span>
                         <span className="text-xs font-medium truncate max-w-32">
-                          {journal.publisher || "—"}
+                          {(journal as any).journalDetails?.publisher ?? (journal as any).publisher ?? "—"}
                         </span>
                       </div>
                       <Button

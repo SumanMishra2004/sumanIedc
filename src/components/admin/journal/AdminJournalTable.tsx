@@ -94,7 +94,7 @@ import {
   deleteAdminJournal,
   bulkDeleteAdminJournals,
 } from "@/lib/admin/adminJournalApi"
-import { Journal, JournalFilters } from "@/types/journal"
+import { JournalPaper, JournalFilters } from "@/types/journal"
 
 // ─── Role helpers ─────────────────────────────────────────────────────────────
 function isAdminOrHigher(role: string) {
@@ -149,14 +149,14 @@ export default function AdminJournalTable({ userRole, onRefresh }: AdminJournalT
   const [sortOrder, setSortOrder] = React.useState<"asc" | "desc">("desc")
 
   // ── Data state ───────────────────────────────────────────────────────────────
-  const [journals, setJournals] = React.useState<Journal[]>([])
+  const [journals, setJournals] = React.useState<JournalPaper[]>([])
   const [totalCount, setTotalCount] = React.useState(0)
   const [totalPages, setTotalPages] = React.useState(1)
   const [isLoading, setIsLoading] = React.useState(true)
   const [rowSelection, setRowSelection] = React.useState<Record<string, boolean>>({})
 
   // ── Modal state ──────────────────────────────────────────────────────────────
-  const [activeJournal, setActiveJournal] = React.useState<Journal | null>(null)
+  const [activeJournal, setActiveJournal] = React.useState<JournalPaper | null>(null)
   const [isDetailOpen, setIsDetailOpen] = React.useState(false)
 
   // Delete
@@ -174,11 +174,11 @@ export default function AdminJournalTable({ userRole, onRefresh }: AdminJournalT
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = React.useState(false)
 
   // SUPERADMIN: force-publish override dialog
-  const [forcePublishJournal, setForcePublishJournal] = React.useState<Journal | null>(null)
+  const [forcePublishJournal, setForcePublishJournal] = React.useState<JournalPaper | null>(null)
   const [forcePublishReason, setForcePublishReason] = React.useState("")
 
   // SUPERADMIN: update-comment override dialog
-  const [overrideCommentJournal, setOverrideCommentJournal] = React.useState<Journal | null>(null)
+  const [overrideCommentJournal, setOverrideCommentJournal] = React.useState<JournalPaper | null>(null)
   const [overrideComment, setOverrideComment] = React.useState("")
 
   const [isActionLoading, setIsActionLoading] = React.useState(false)
@@ -338,7 +338,7 @@ export default function AdminJournalTable({ userRole, onRefresh }: AdminJournalT
   }
 
   // ── Columns ───────────────────────────────────────────────────────────────────
-  const columns: ColumnDef<Journal>[] = [
+  const columns: ColumnDef<JournalPaper>[] = [
     // Checkbox only for ADMIN+ (bulk delete is destructive)
     ...(canMutate ? [{
       id: "select",
@@ -376,7 +376,7 @@ export default function AdminJournalTable({ userRole, onRefresh }: AdminJournalT
               {title}
             </div>
             <div className="text-xs text-muted-foreground mt-0.5 font-mono">
-              {row.original.serialNo}
+              {row.original.id.slice(-8)}
             </div>
             {/* Show update comment inline if present */}
             {row.original.updateComment && (
@@ -1002,7 +1002,7 @@ export default function AdminJournalTable({ userRole, onRefresh }: AdminJournalT
           <div className="space-y-3 py-2">
             <div className="rounded-md border border-violet-200 bg-violet-50 dark:bg-violet-900/20 dark:border-violet-800 p-3 text-sm">
               <p className="font-medium line-clamp-2">{forcePublishJournal?.title}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{forcePublishJournal?.serialNo}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{forcePublishJournal?.id}</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="force-reason">Override Reason <span className="text-destructive">*</span></Label>
@@ -1057,7 +1057,7 @@ export default function AdminJournalTable({ userRole, onRefresh }: AdminJournalT
           <div className="space-y-3 py-2">
             <div className="rounded-md border border-violet-200 bg-violet-50 dark:bg-violet-900/20 dark:border-violet-800 p-3 text-sm">
               <p className="font-medium line-clamp-2">{overrideCommentJournal?.title}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{overrideCommentJournal?.serialNo}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{overrideCommentJournal?.id}</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="override-comment">Message to Authors <span className="text-destructive">*</span></Label>

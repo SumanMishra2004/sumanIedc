@@ -125,11 +125,10 @@ export default function EditJournalDialog({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(journalSchema as any),
     defaultValues: {
-      serialNo: "",
       title: "",
       journalName: "",
       abstract: "",
-      imageUrl: null,
+      coverImage: null,
       documentUrl: null,
       scope: "INTERNATIONAL",
       reviewType: "PEER_REVIEWED",
@@ -137,12 +136,15 @@ export default function EditJournalDialog({
       indexing: "NONE",
       quartile: "NOT_APPLICABLE",
       publicationMode: "ONLINE",
+      issn: null,
       impactFactor: null,
       impactFactorDate: null,
       publisher: null,
       publicationDate: null,
       doi: null,
       paperLink: null,
+      volume: null,
+      issue: null,
       keywords: [],
       journalStatus: "SUBMITTED",
       teacherStatus: "UPLOADED" as TeacherStatus,
@@ -187,24 +189,26 @@ export default function EditJournalDialog({
 
       // Populate form with existing data
       form.reset({
-        serialNo: journal.serialNo,
         title: journal.title,
-        journalName: journal.journalName,
+        journalName: (journal as any).journalDetails?.journalName ?? (journal as any).journalName ?? "",
         abstract: journal.abstract || "",
-        imageUrl: journal.imageUrl || null,
+        coverImage: journal.coverImage || null,
         documentUrl: journal.documentUrl || null,
-        scope: journal.scope,
-        reviewType: journal.reviewType,
-        accessType: journal.accessType,
-        indexing: journal.indexing,
-        quartile: journal.quartile || "NOT_APPLICABLE",
-        publicationMode: journal.publicationMode,
-        impactFactor: journal.impactFactor || null,
-        impactFactorDate: formatDate(journal.impactFactorDate),
-        publisher: journal.publisher || null,
+        scope: (journal as any).journalDetails?.scope ?? (journal as any).scope,
+        reviewType: (journal as any).journalDetails?.reviewType ?? (journal as any).reviewType,
+        accessType: (journal as any).journalDetails?.accessType ?? (journal as any).accessType,
+        indexing: (journal as any).journalDetails?.indexing ?? (journal as any).indexing,
+        quartile: (journal as any).journalDetails?.quartile ?? (journal as any).quartile ?? "NOT_APPLICABLE",
+        publicationMode: (journal as any).journalDetails?.publicationMode ?? (journal as any).publicationMode,
+        impactFactor: (journal as any).journalDetails?.impactFactor ?? null,
+        impactFactorDate: formatDate((journal as any).journalDetails?.impactFactorDate),
+        publisher: (journal as any).journalDetails?.publisher ?? null,
+        issn: (journal as any).journalDetails?.issn ?? null,
         publicationDate: formatDate(journal.publicationDate),
         doi: journal.doi || null,
         paperLink: journal.paperLink || null,
+        volume: (journal as any).volume ?? null,
+        issue: (journal as any).issue ?? null,
         keywords: journal.keywords,
         registrationFees: journal.registrationFees || null,
         reimbursement: journal.reimbursement || null,
@@ -235,9 +239,10 @@ export default function EditJournalDialog({
       }
 
       // Handle custom publisher
-      if (journal.publisher && !publishers.includes(journal.publisher)) {
+      const resolvedPublisher = (journal as any).journalDetails?.publisher ?? (journal as any).publisher
+      if (resolvedPublisher && !publishers.includes(resolvedPublisher)) {
         setShowCustomPublisher(true);
-        setCustomPublisher(journal.publisher);
+        setCustomPublisher(resolvedPublisher);
       }
 
       setUpdateComment(journal.updateComment || null);
@@ -261,7 +266,7 @@ export default function EditJournalDialog({
       setUploadingImage(true);
       try {
         const imageUrl = await uploadFile(croppedFile);
-        form.setValue("imageUrl", imageUrl);
+        form.setValue("coverImage", imageUrl);
         toast.success("Image uploaded successfully");
       } catch {
         toast.error("Failed to upload image");
@@ -407,17 +412,18 @@ export default function EditJournalDialog({
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                       <FormField
                         control={form.control}
-                        name="serialNo"
+                        name="issn"
                         render={({ field }) => (
                           <FormItem>
                             <FormLabel className="text-base font-semibold">
-                              Serial Number <span className="text-destructive">*</span>
+                              ISSN
                             </FormLabel>
                             <FormControl>
                               <Input
-                                placeholder="Enter serial number"
+                                placeholder="e.g. 1234-567X"
                                 className="h-12 text-base border focus-visible:ring-1"
                                 {...field}
+                                value={field.value ?? ""}
                               />
                             </FormControl>
                             <FormMessage />
@@ -1116,7 +1122,7 @@ export default function EditJournalDialog({
                   <CardContent className="p-4 pt-0 grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <FormField
                       control={form.control}
-                      name="imageUrl"
+                      name="coverImage"
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel className="text-base font-semibold mb-2 block">

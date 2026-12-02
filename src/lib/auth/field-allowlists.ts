@@ -14,7 +14,7 @@
  *
  * Usage:
  *   const allowed = pickAllowedFields(body, journalAuthorFields)
- *   await prisma.journal.update({ where: { id }, data: allowed })
+ *   await prisma.journalPaper.update({ where: { id }, data: allowed })
  */
 
 // ─── Generic picker ───────────────────────────────────────────────────────────
@@ -77,26 +77,29 @@ export const SYSTEM_PROTECTED_FIELDS = [
 /** Fields a STUDENT author may update on their own SUBMITTED/UPDATE-requested journal */
 export const JOURNAL_STUDENT_FIELDS = [
   'title',
-  'journalName',
   'abstract',
+  'keywords',
+  'coverImage',
+  'documentUrl',
+  'doi',
+  'paperLink',
+  'publicationDate',
+  'volume',
+  'issue',
+  'registrationFees',
+  'reimbursement',
+  // JournalDetails fields (passed through to nested update)
+  'journalName',
+  'publisher',
+  'issn',
   'scope',
   'reviewType',
   'accessType',
   'indexing',
   'quartile',
   'publicationMode',
-  'publisher',
-  'keywords',
-  'imageUrl',
-  'documentUrl',
-  'doi',
-  'paperLink',
-  'publicationDate',
   'impactFactor',
   'impactFactorDate',
-  'registrationFees',
-  'reimbursement',
-  'serialNo',
 ] as const
 
 /** Fields a FACULTY author may update (review layer — TeacherStatus changes handled separately) */

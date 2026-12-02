@@ -4,10 +4,6 @@ import prisma from '@/lib/prisma'
 import { getJournalQueryFilter } from '@/lib/research/journalHelpers'
 import { TeacherStatus, JournalStatus, JournalScope, JournalIndexing } from '@prisma/client'
 
-/**
- * GET /api/research/journal/stats
- * Get journal statistics based on user role
- */
 export async function GET(req: NextRequest) {
   try {
     const session = await auth()
@@ -16,30 +12,20 @@ export async function GET(req: NextRequest) {
     }
 
     const { user } = session
-    const searchParams = req.nextUrl.searchParams
-    const userId = searchParams.get('userId') // Optional: get stats for specific user
+    const sp = req.nextUrl.searchParams
+    const userId = sp.get('userId')
 
-    // Build where clause based on user role
     let baseFilter = getJournalQueryFilter(user.id, user.role)
 
-    // If requesting stats for specific user (and have permission)
     if (userId) {
-      // ADMIN/SUPERADMIN can view anyone's stats
-      // EDITOR can view anyone's stats
-      // FACULTY can view their own and their students' stats
-      // STUDENT can only view their own stats
       const canViewUserStats =
-        ['ADMIN', 'SUPERADMIN', 'EDITOR'].includes(user.role) ||
-        userId === user.id
-
+        ['ADMIN', 'SUPERADMIN', 'EDITOR'].includes(user.role) || userId === user.id
       if (!canViewUserStats) {
         return NextResponse.json(
           { error: 'You do not have permission to view these statistics' },
           { status: 403 }
         )
       }
-
-      // Filter journals for specific user
       baseFilter = {
         OR: [
           { studentAuthors: { some: { userId } } },
@@ -48,7 +34,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Get total counts
     const [
       total,
       publicCount,
@@ -58,163 +43,109 @@ export async function GET(req: NextRequest) {
       scopeCounts,
       indexingCounts,
     ] = await Promise.all([
-      prisma.journal.count({ where: baseFilter }),
-      prisma.journal.count({ where: { ...baseFilter, isPublic: true } }),
-      prisma.journal.count({ where: { ...baseFilter, isPublic: false } }),
-      // Teacher status counts
+      prisma.journalPaper.count({ where: baseFilter }),
+      prisma.journalPaper.count({ where: { ...baseFilter, isPublic: true } }),
+      prisma.journalPaper.count({ where: { ...baseFilter, isPublic: false } }),
       Promise.all(
         Object.values(TeacherStatus).map(async (status) => ({
           status,
-          count: await prisma.journal.count({
-            where: { ...baseFilter, teacherStatus: status },
-          }),
+          count: await prisma.journalPaper.count({ where: { ...baseFilter, teacherStatus: status } }),
         }))
       ),
-      // Journal status counts
       Promise.all(
         Object.values(JournalStatus).map(async (status) => ({
           status,
-          count: await prisma.journal.count({
-            where: { ...baseFilter, journalStatus: status },
-          }),
+          count: await prisma.journalPaper.count({ where: { ...baseFilter, journalStatus: status } }),
         }))
       ),
-      // Scope counts
+      // scope lives on JournalDetails — filter via relation
       Promise.all(
         Object.values(JournalScope).map(async (scope) => ({
           scope,
-          count: await prisma.journal.count({
-            where: { ...baseFilter, scope },
+          count: await prisma.journalPaper.count({
+            where: { ...baseFilter, journalDetails: { is: { scope } } },
           }),
         }))
       ),
-      // Indexing counts
       Promise.all(
         Object.values(JournalIndexing).map(async (indexing) => ({
           indexing,
-          count: await prisma.journal.count({
-            where: { ...baseFilter, indexing },
+          count: await prisma.journalPaper.count({
+            where: { ...baseFilter, journalDetails: { is: { indexing } } },
           }),
         }))
       ),
     ])
 
-    // Get financial aggregates
-    const financialAggregates = await prisma.journal.aggregate({
+    const financialAggregates = await prisma.journalPaper.aggregate({
       where: baseFilter,
-      _sum: {
-        registrationFees: true,
-        reimbursement: true,
-        impactFactor: true,
-      },
-      _avg: {
-        registrationFees: true,
-        reimbursement: true,
-        impactFactor: true,
-      },
+      _sum: { registrationFees: true, reimbursement: true },
+      _avg: { registrationFees: true, reimbursement: true },
     })
 
-    // Get recent journals
-    const recentJournals = await prisma.journal.findMany({
+    // impact factor lives on JournalDetails
+    const impactFactorAgg = await prisma.journalDetails.aggregate({
+      _avg: { impactFactor: true },
+    })
+
+    const recentJournals = await prisma.journalPaper.findMany({
       where: baseFilter,
       take: 5,
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        title: true,
-        journalName: true,
-        scope: true,
-        indexing: true,
-        teacherStatus: true,
-        impactFactor: true,
-        createdAt: true,
-      },
+      include: { journalDetails: true },
     })
 
-    // Get monthly trend (last 12 months)
+    // Monthly trend (last 12 months)
     const twelveMonthsAgo = new Date()
     twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12)
-
-    const monthlyJournals = await prisma.journal.findMany({
-      where: {
-        ...baseFilter,
-        createdAt: {
-          gte: twelveMonthsAgo,
-        },
-      },
-      select: {
-        createdAt: true,
-      },
+    const monthlyJournals = await prisma.journalPaper.findMany({
+      where: { ...baseFilter, createdAt: { gte: twelveMonthsAgo } },
+      select: { createdAt: true },
     })
-
-    // Group by month
-    const monthlyTrend: { [key: string]: number } = {}
-    monthlyJournals.forEach((journal) => {
-      const month = journal.createdAt.toISOString().slice(0, 7) // YYYY-MM
-      monthlyTrend[month] = (monthlyTrend[month] || 0) + 1
+    const monthlyMap: Record<string, number> = {}
+    monthlyJournals.forEach((j) => {
+      const key = j.createdAt.toISOString().slice(0, 7)
+      monthlyMap[key] = (monthlyMap[key] ?? 0) + 1
     })
-
-    const monthlyTrendArray = Object.entries(monthlyTrend)
+    const monthlyTrend = Object.entries(monthlyMap)
       .map(([month, count]) => ({ month, count }))
       .sort((a, b) => a.month.localeCompare(b.month))
 
-    // Get daily trend (last 30 days)
+    // Daily trend (last 30 days)
     const thirtyDaysAgo = new Date()
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
-
-    const dailyJournals = await prisma.journal.findMany({
-      where: {
-        ...baseFilter,
-        createdAt: {
-          gte: thirtyDaysAgo,
-        },
-      },
-      select: {
-        createdAt: true,
-      },
+    const dailyJournals = await prisma.journalPaper.findMany({
+      where: { ...baseFilter, createdAt: { gte: thirtyDaysAgo } },
+      select: { createdAt: true },
     })
-
-    // Group by day
-    const dailyTrend: { [key: string]: number } = {}
-    dailyJournals.forEach((journal) => {
-      const date = journal.createdAt.toISOString().slice(0, 10) // YYYY-MM-DD
-      dailyTrend[date] = (dailyTrend[date] || 0) + 1
+    const dailyMap: Record<string, number> = {}
+    dailyJournals.forEach((j) => {
+      const key = j.createdAt.toISOString().slice(0, 10)
+      dailyMap[key] = (dailyMap[key] ?? 0) + 1
     })
-
-    const dailyTrendArray = Object.entries(dailyTrend)
+    const dailyTrend = Object.entries(dailyMap)
       .map(([date, count]) => ({ date, count }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
-    // Get weekly trend (last 12 weeks)
+    // Weekly trend (last 12 weeks)
     const twelveWeeksAgo = new Date()
     twelveWeeksAgo.setDate(twelveWeeksAgo.getDate() - 84)
-
-    const weeklyJournals = await prisma.journal.findMany({
-      where: {
-        ...baseFilter,
-        createdAt: {
-          gte: twelveWeeksAgo,
-        },
-      },
-      select: {
-        createdAt: true,
-      },
+    const weeklyJournals = await prisma.journalPaper.findMany({
+      where: { ...baseFilter, createdAt: { gte: twelveWeeksAgo } },
+      select: { createdAt: true },
     })
-
-    // Group by week
-    const weeklyTrend: { [key: string]: number } = {}
-    weeklyJournals.forEach((journal) => {
-      const week = getWeekKey(journal.createdAt)
-      weeklyTrend[week] = (weeklyTrend[week] || 0) + 1
+    const weeklyMap: Record<string, number> = {}
+    weeklyJournals.forEach((j) => {
+      const key = getWeekKey(j.createdAt)
+      weeklyMap[key] = (weeklyMap[key] ?? 0) + 1
     })
-
-    const weeklyTrendArray = Object.entries(weeklyTrend)
+    const weeklyTrend = Object.entries(weeklyMap)
       .map(([week, count]) => ({ week, count }))
       .sort((a, b) => a.week.localeCompare(b.week))
 
     return NextResponse.json({
       userRole: user.role,
-      userId: userId || user.id,
+      userId: userId ?? user.id,
       total,
       publicCount,
       privateCount,
@@ -223,16 +154,16 @@ export async function GET(req: NextRequest) {
       scopeCounts: scopeCounts.filter((s) => s.count > 0),
       indexingCounts: indexingCounts.filter((s) => s.count > 0),
       financials: {
-        totalRegistrationFees: financialAggregates._sum.registrationFees || 0,
-        totalReimbursement: financialAggregates._sum.reimbursement || 0,
-        avgRegistrationFees: financialAggregates._avg.registrationFees || 0,
-        avgReimbursement: financialAggregates._avg.reimbursement || 0,
-        avgImpactFactor: financialAggregates._avg.impactFactor || 0,
+        totalRegistrationFees: financialAggregates._sum.registrationFees ?? 0,
+        totalReimbursement: financialAggregates._sum.reimbursement ?? 0,
+        avgRegistrationFees: financialAggregates._avg.registrationFees ?? 0,
+        avgReimbursement: financialAggregates._avg.reimbursement ?? 0,
+        avgImpactFactor: impactFactorAgg._avg.impactFactor ?? 0,
       },
       recentJournals,
-      monthlyTrend: monthlyTrendArray,
-      dailyTrend: dailyTrendArray,
-      weeklyTrend: weeklyTrendArray,
+      monthlyTrend,
+      dailyTrend,
+      weeklyTrend,
     })
   } catch (error) {
     console.error('Error fetching journal statistics:', error)
@@ -240,11 +171,10 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// Helper function to get week key (YYYY-WW)
 function getWeekKey(date: Date): string {
   const year = date.getFullYear()
   const firstDayOfYear = new Date(year, 0, 1)
-  const pastDaysOfYear = (date.getTime() - firstDayOfYear.getTime()) / 86400000
-  const week = Math.ceil((pastDaysOfYear + firstDayOfYear.getDay() + 1) / 7)
-  return `${year}-W${week.toString().padStart(2, '0')}`
+  const pastDays = (date.getTime() - firstDayOfYear.getTime()) / 86400000
+  const week = Math.ceil((pastDays + firstDayOfYear.getDay() + 1) / 7)
+  return `${year}-W${String(week).padStart(2, '0')}`
 }

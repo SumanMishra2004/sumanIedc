@@ -19,12 +19,13 @@ export default async function JournalPage() {
   const where = getJournalQueryFilter(userId, userRole ?? "STUDENT");
 
   const [journals, total] = await Promise.all([
-    prisma.journal.findMany({
+    prisma.journalPaper.findMany({
       where,
       take: 10,
       skip: 0,
       orderBy: { createdAt: "desc" },
       include: {
+        journalDetails: true,
         studentAuthors: {
           include: {
             user: { select: { id: true, name: true, email: true, image: true, department: true } },
@@ -37,7 +38,7 @@ export default async function JournalPage() {
         },
       },
     }),
-    prisma.journal.count({ where }),
+    prisma.journalPaper.count({ where }),
   ]);
 
   return (

@@ -215,14 +215,17 @@ model CopyrightTeacherAuthor {
   @@map("copyright_teacher_authors")
 }
 
-model Journal {
+// ============================================
+// JOURNAL DETAILS
+// Stores journal-level information.
+// One journal can contain multiple papers.
+// ============================================
+
+model JournalDetails {
   id               String                 @id @default(auto()) @map("_id") @db.ObjectId
-  serialNo         String                 @unique
-  title            String
   journalName      String
-  imageUrl         String?
-  documentUrl      String?
-  abstract         String?
+  publisher        String?
+  issn             String?
   scope            JournalScope
   reviewType       JournalReviewType
   accessType       JournalAccessType
@@ -230,33 +233,70 @@ model Journal {
   quartile         JournalQuartile        @default(NOT_APPLICABLE)
   impactFactor     Float?
   impactFactorDate DateTime?
-  publisher        String?
   publicationMode  JournalPublicationMode
+
+  journals         JournalPaper[]
+
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@map("journal_details")
+}
+
+// ============================================
+// JOURNAL PAPER
+// Stores individual research paper information
+// ============================================
+
+model JournalPaper {
+  id               String                 @id @default(auto()) @map("_id") @db.ObjectId
+
+  title            String
+  abstract         String?
+  keywords         String[]
+
+  coverImage       String?
+  documentUrl      String?
+
   publicationDate  DateTime?
   doi              String?
   paperLink        String?
-  keywords         String[]
+  volume           Int?
+  issue            Int?
   registrationFees Float?
   reimbursement    Float?
-  journalStatus    JournalStatus          @default(SUBMITTED)
-  teacherStatus    TeacherStatus          @default(UPLOADED)
-  isPublic         Boolean                @default(false)
-  updateComment    String?
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
-  grantMappings    GrantInMapping[]
+
+  // Journal metadata relation
+  journalDetailsId String                 @map("journal_details_id") @db.ObjectId
+  journalDetails   JournalDetails         @relation(fields: [journalDetailsId], references: [id])
+
+  // Authors
   studentAuthors   JournalStudentAuthor[] @relation("studentJournalAuthors")
   facultyAuthors   JournalTeacherAuthor[] @relation("facultyJournalAuthors")
 
+  // Grant mapping
+  grantMappings    GrantInMapping[]
+
+  // Workflow
+  journalStatus    JournalStatus          @default(SUBMITTED)
+  teacherStatus    TeacherStatus          @default(UPLOADED)
+
+  isPublic         Boolean                @default(false)
+  updateComment    String?
+
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([journalDetailsId])
   @@map("journals")
 }
 
 model JournalStudentAuthor {
-  id        String  @id @default(auto()) @map("_id") @db.ObjectId
-  journalId String  @map("journal_id") @db.ObjectId
-  userId    String  @map("user_id") @db.ObjectId
-  journal   Journal @relation("studentJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
-  user      User    @relation("studentJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
+  id        String       @id @default(auto()) @map("_id") @db.ObjectId
+  journalId String       @map("journal_id") @db.ObjectId
+  userId    String       @map("user_id") @db.ObjectId
+  journal   JournalPaper @relation("studentJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
+  user      User         @relation("studentJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("journal_student_authors")
 }
@@ -265,10 +305,9 @@ model JournalTeacherAuthor {
   id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
   journalId             String                    @map("journal_id") @db.ObjectId
   userId                String?                   @map("user_id") @db.ObjectId
-  role                  JournalFacultyRole        @default(CO_PI)
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
   verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
-  journal               Journal                   @relation("facultyJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
+  journal               JournalPaper              @relation("facultyJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
   user                  User?                     @relation("facultyJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("journal_teacher_authors")
@@ -429,7 +468,7 @@ model GrantInMapping {
   conference      Conference?     @relation(fields: [conferenceId], references: [id], onDelete: Cascade)
   copyright       Copyright?      @relation(fields: [copyrightId], references: [id], onDelete: Cascade)
   grantIn         GrantIn         @relation(fields: [grantInId], references: [id], onDelete: Cascade)
-  journal         Journal?        @relation(fields: [journalId], references: [id], onDelete: Cascade)
+  journal         JournalPaper?   @relation(fields: [journalId], references: [id], onDelete: Cascade)
   patent          Patent?         @relation(fields: [patentId], references: [id], onDelete: Cascade)
 
   @@map("grant_in_mappings")
@@ -799,10 +838,6 @@ enum EventStatus {
   ARCHIVED
 }
 
-enum JournalFacultyRole {
-  PI
-  CO_PI
-}
 
 enum AuditAction {
   USER_REGISTERED

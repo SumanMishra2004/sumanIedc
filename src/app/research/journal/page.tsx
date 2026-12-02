@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default async function JournalPage() {
   // Only fetch journals that are explicitly public AND published
-  const dbJournals = await prisma.journal.findMany({
+  const dbJournals = await prisma.journalPaper.findMany({
     where: {
       isPublic: true,
       teacherStatus: 'PUBLISHED',
@@ -18,6 +18,7 @@ export default async function JournalPage() {
     include: {
       studentAuthors: { include: { user: true } },
       facultyAuthors: { include: { user: true } },
+      journalDetails: true,
     },
     orderBy: { publicationDate: "desc" },
   });
@@ -25,10 +26,10 @@ export default async function JournalPage() {
   const formattedJournals = dbJournals.map((j) => {
     const authors = [
       ...j.facultyAuthors
-        .filter((fa) => fa.user) // Only include faculty with registered accounts
+        .filter((fa) => fa.user)
         .map((fa) => ({
           name: fa.user!.name || fa.user!.email || "Faculty Author",
-          role: fa.role === 'PI' ? 'Faculty (PI)' : 'Faculty',
+          role: 'Faculty',
         })),
       ...j.studentAuthors.map((sa) => ({
         name: sa.user.name || sa.user.email || "Student Author",
@@ -39,14 +40,14 @@ export default async function JournalPage() {
     return {
       id: j.id,
       title: j.title,
-      journalName: j.journalName,
-      indexing: j.indexing,
-      quartile: j.quartile,
-      impactFactor: j.impactFactor,
+      journalName: j.journalDetails?.journalName ?? "",
+      indexing: j.journalDetails?.indexing ?? "NONE",
+      quartile: j.journalDetails?.quartile ?? "NOT_APPLICABLE",
+      impactFactor: j.journalDetails?.impactFactor ?? null,
       doi: j.doi,
       paperLink: j.paperLink,
       publicationDate: j.publicationDate ? j.publicationDate.toISOString() : null,
-      scope: j.scope,
+      scope: j.journalDetails?.scope ?? "INTERNATIONAL",
       abstract: j.abstract,
       keywords: j.keywords,
       authors,

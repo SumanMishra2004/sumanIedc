@@ -59,10 +59,10 @@ import {
   JournalQuartile,
   JournalPublicationMode,
 } from "@prisma/client";
+import type { JournalFormValues } from "@/lib/validations/journal";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-type JournalFormValues = z.infer<typeof journalSchema>;
-
+// JournalFormValues is now exported from the validation file
 interface SelectedUser {
   id: string;
   name: string;
@@ -259,7 +259,6 @@ export default function JournalDialog({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(journalSchema as any),
     defaultValues: {
-      serialNo: "",
       journalName: "",
       title: "",
       abstract: null,
@@ -269,6 +268,7 @@ export default function JournalDialog({
       indexing: "NONE" as JournalIndexing,
       quartile: "NOT_APPLICABLE" as JournalQuartile,
       publicationMode: "ONLINE" as JournalPublicationMode,
+      issn: null,
       impactFactor: null,
       impactFactorDate: null,
       publisher: null,
@@ -276,10 +276,12 @@ export default function JournalDialog({
       teacherStatus: "UPLOADED" as TeacherStatus,
       paperLink: null,
       doi: null,
+      volume: null,
+      issue: null,
       registrationFees: null,
       reimbursement: null,
       isPublic: false,
-      imageUrl: null,
+      coverImage: null,
       documentUrl: null,
       publicationDate: null,
       keywords: [],
@@ -310,7 +312,6 @@ export default function JournalDialog({
     setExternalStudents([]);
     setShowCustomPublisher(false);
     setCustomPublisher("");
-    // Clear the hidden inputs too
     if (imageInputRef.current) imageInputRef.current.value = "";
     if (documentInputRef.current) documentInputRef.current.value = "";
   }, [form]);
@@ -334,12 +335,12 @@ export default function JournalDialog({
       setUploadingImage(true);
       try {
         const url = await uploadFile(croppedFile);
-        form.setValue("imageUrl", url, { shouldValidate: true });
+        form.setValue("coverImage", url, { shouldValidate: true });
         toast.success("Cover image uploaded");
       } catch {
         toast.error("Image upload failed — please try again");
         setImageFile(null);
-        form.setValue("imageUrl", null);
+        form.setValue("coverImage", null);
       } finally {
         setUploadingImage(false);
       }
@@ -533,27 +534,6 @@ export default function JournalDialog({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <FormField
                         control={form.control}
-                        name="serialNo"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-sm font-medium">
-                              Serial No. <RequiredDot />
-                            </FormLabel>
-                            <FormControl>
-                              <Input
-                                placeholder="e.g. 2026/JRN/014"
-                                className="h-10 text-sm rounded-lg"
-                                autoComplete="off"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
                         name="journalName"
                         render={({ field }) => (
                           <FormItem>
@@ -566,6 +546,26 @@ export default function JournalDialog({
                                 className="h-10 text-sm rounded-lg"
                                 autoComplete="off"
                                 {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="issn"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel className="text-sm font-medium">ISSN</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="e.g. 1234-567X"
+                                className="h-10 text-sm rounded-lg"
+                                autoComplete="off"
+                                {...field}
+                                value={field.value ?? ""}
                               />
                             </FormControl>
                             <FormMessage />
@@ -1037,6 +1037,55 @@ export default function JournalDialog({
                         </FormItem>
                       )}
                     />
+
+                    {/* Volume & Issue */}
+                    <FormField
+                      control={form.control}
+                      name="volume"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-sm font-medium">Volume</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              min="1"
+                              placeholder="e.g. 12"
+                              className="h-10 rounded-lg text-sm"
+                              {...field}
+                              value={field.value ?? ""}
+                              onChange={(e) =>
+                                field.onChange(e.target.value ? parseInt(e.target.value) : null)
+                              }
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="issue"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-sm font-medium">Issue</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              min="1"
+                              placeholder="e.g. 3"
+                              className="h-10 rounded-lg text-sm"
+                              {...field}
+                              value={field.value ?? ""}
+                              onChange={(e) =>
+                                field.onChange(e.target.value ? parseInt(e.target.value) : null)
+                              }
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
                   </div>
                 </section>
 
@@ -1279,7 +1328,7 @@ export default function JournalDialog({
                     {/* Cover image */}
                     <FormField
                       control={form.control}
-                      name="imageUrl"
+                      name="coverImage"
                       render={({ field, fieldState }) => (
                         <FormItem>
                           <FormLabel className="text-sm font-medium">
@@ -1295,7 +1344,7 @@ export default function JournalDialog({
                               onTrigger={() => imageInputRef.current?.click()}
                               onRemove={() => {
                                 setImageFile(null);
-                                form.setValue("imageUrl", null, { shouldValidate: true });
+                                form.setValue("coverImage", null, { shouldValidate: true });
                               }}
                               error={fieldState.error?.message}
                             />

@@ -8,12 +8,25 @@ import {
   getNotificationRecipients,
   createNotificationMessage,
 } from '@/lib/research/journalHelpers'
-import { JournalFacultyRole } from '@prisma/client'
 
-// ─── GET - Get single journal by ID ──────────────────────────────────────────
+const authorInclude = {
+  studentAuthors: {
+    include: {
+      user: { select: { id: true, name: true, email: true, image: true, department: true } },
+    },
+  },
+  facultyAuthors: {
+    include: {
+      user: { select: { id: true, name: true, email: true, image: true, department: true } },
+    },
+  },
+  journalDetails: true,
+} as const
+
+// ─── GET ──────────────────────────────────────────────────────────────────────
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -21,16 +34,14 @@ export async function GET(
     const { id: journalId } = await params
 
     const journal = await getJournalWithAuthors(journalId)
-
     if (!journal) {
       return NextResponse.json({ error: 'Journal not found' }, { status: 404 })
     }
 
-    // Check permissions
     const permissions = getJournalPermissions(
       journal,
-      session?.user?.id || null,
-      session?.user?.role || null
+      session?.user?.id ?? null,
+      session?.user?.role ?? null
     )
 
     if (!permissions.canView) {
@@ -40,14 +51,20 @@ export async function GET(
       )
     }
 
-    return NextResponse.json({ journal, permissions })
+    // Re-fetch with full include for response
+    const fullJournal = await prisma.journalPaper.findUnique({
+      where: { id: journalId },
+      include: authorInclude,
+    })
+
+    return NextResponse.json({ journal: fullJournal, permissions })
   } catch (error) {
     console.error('Error fetching journal:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
 
-// ─── PATCH - Update journal ──────────────────────────────────────────────────
+// ─── PATCH ────────────────────────────────────────────────────────────────────
 
 export async function PATCH(
   req: NextRequest,
@@ -63,16 +80,12 @@ export async function PATCH(
     const { id: journalId } = await params
     const body = await req.json()
 
-    // Fetch journal with authors
     const existingJournal = await getJournalWithAuthors(journalId)
-
     if (!existingJournal) {
       return NextResponse.json({ error: 'Journal not found' }, { status: 404 })
     }
 
-    // Check edit permissions
     const permissions = getJournalPermissions(existingJournal, user.id, user.role)
-
     if (!permissions.canEdit) {
       return NextResponse.json(
         { error: 'You do not have permission to edit this journal' },
@@ -81,118 +94,112 @@ export async function PATCH(
     }
 
     const {
+      // Paper fields
       title,
-      journalName,
       abstract,
+      keywords,
+      coverImage,
+      documentUrl,
+      publicationDate,
+      doi,
+      paperLink,
+      volume,
+      issue,
+      registrationFees,
+      reimbursement,
+      updateComment,
+      // Author updates
+      studentAuthorIds,
+      facultyAuthorIds,
+      // JournalDetails inline update
+      journalName,
+      publisher,
+      issn,
       scope,
       reviewType,
       accessType,
       indexing,
       quartile,
-      publicationMode,
       impactFactor,
       impactFactorDate,
-      publisher,
-      publicationDate,
-      doi,
-      paperLink,
-      keywords,
-      registrationFees,
-      reimbursement,
-      imageUrl,
-      documentUrl,
-      updateComment,
-      studentAuthorIds,
-      facultyAuthorIds,
-      principalInvestigatorId,
+      publicationMode,
     } = body
 
-    // Prepare update data
-    const updateData: any = {}
-
-    if (title !== undefined) updateData.title = title
-    if (journalName !== undefined) updateData.journalName = journalName
-    if (abstract !== undefined) updateData.abstract = abstract
-    if (scope !== undefined) updateData.scope = scope
-    if (reviewType !== undefined) updateData.reviewType = reviewType
-    if (accessType !== undefined) updateData.accessType = accessType
-    if (indexing !== undefined) updateData.indexing = indexing
-    if (quartile !== undefined) updateData.quartile = quartile
-    if (publicationMode !== undefined) updateData.publicationMode = publicationMode
-    if (impactFactor !== undefined) updateData.impactFactor = impactFactor
-    if (impactFactorDate !== undefined)
-      updateData.impactFactorDate = impactFactorDate ? new Date(impactFactorDate) : null
-    if (publisher !== undefined) updateData.publisher = publisher
+    // Build paper update payload
+    const paperUpdate: Record<string, unknown> = {}
+    if (title !== undefined) paperUpdate.title = title
+    if (abstract !== undefined) paperUpdate.abstract = abstract
+    if (keywords !== undefined) paperUpdate.keywords = keywords
+    if (coverImage !== undefined) paperUpdate.coverImage = coverImage
+    if (documentUrl !== undefined) paperUpdate.documentUrl = documentUrl
     if (publicationDate !== undefined)
-      updateData.publicationDate = publicationDate ? new Date(publicationDate) : null
-    if (doi !== undefined) updateData.doi = doi
-    if (paperLink !== undefined) updateData.paperLink = paperLink
-    if (keywords !== undefined) updateData.keywords = keywords
-    if (registrationFees !== undefined) updateData.registrationFees = registrationFees
-    if (reimbursement !== undefined) updateData.reimbursement = reimbursement
-    if (imageUrl !== undefined) updateData.imageUrl = imageUrl
-    if (documentUrl !== undefined) updateData.documentUrl = documentUrl
-    if (updateComment !== undefined) updateData.updateComment = updateComment
+      paperUpdate.publicationDate = publicationDate ? new Date(publicationDate) : null
+    if (doi !== undefined) paperUpdate.doi = doi
+    if (paperLink !== undefined) paperUpdate.paperLink = paperLink
+    if (volume !== undefined) paperUpdate.volume = volume
+    if (issue !== undefined) paperUpdate.issue = issue
+    if (registrationFees !== undefined) paperUpdate.registrationFees = registrationFees
+    if (reimbursement !== undefined) paperUpdate.reimbursement = reimbursement
+    if (updateComment !== undefined) paperUpdate.updateComment = updateComment
 
-    // Handle author updates (only if provided and user has permission)
-    if (studentAuthorIds !== undefined || facultyAuthorIds !== undefined) {
-      // Can only update authors if EDITOR/ADMIN/SUPERADMIN or if journal not yet published
-      const canUpdateAuthors =
-        ['EDITOR', 'ADMIN', 'SUPERADMIN'].includes(user.role) ||
-        existingJournal.teacherStatus !== 'PUBLISHED'
+    // Build JournalDetails update payload
+    const detailsUpdate: Record<string, unknown> = {}
+    if (journalName !== undefined) detailsUpdate.journalName = journalName
+    if (publisher !== undefined) detailsUpdate.publisher = publisher
+    if (issn !== undefined) detailsUpdate.issn = issn
+    if (scope !== undefined) detailsUpdate.scope = scope
+    if (reviewType !== undefined) detailsUpdate.reviewType = reviewType
+    if (accessType !== undefined) detailsUpdate.accessType = accessType
+    if (indexing !== undefined) detailsUpdate.indexing = indexing
+    if (quartile !== undefined) detailsUpdate.quartile = quartile
+    if (impactFactor !== undefined) detailsUpdate.impactFactor = impactFactor
+    if (impactFactorDate !== undefined)
+      detailsUpdate.impactFactorDate = impactFactorDate ? new Date(impactFactorDate) : null
+    if (publicationMode !== undefined) detailsUpdate.publicationMode = publicationMode
 
-      if (!canUpdateAuthors) {
-        return NextResponse.json(
-          { error: 'Cannot update authors of published journals' },
-          { status: 403 }
-        )
-      }
+    // Handle author updates
+    const canUpdateAuthors =
+      ['EDITOR', 'ADMIN', 'SUPERADMIN'].includes(user.role) ||
+      existingJournal.teacherStatus !== 'PUBLISHED'
 
-      // Update student authors
-      if (studentAuthorIds !== undefined) {
-        await prisma.journalStudentAuthor.deleteMany({
-          where: { journalId },
+    if ((studentAuthorIds !== undefined || facultyAuthorIds !== undefined) && !canUpdateAuthors) {
+      return NextResponse.json(
+        { error: 'Cannot update authors of published journals' },
+        { status: 403 }
+      )
+    }
+
+    if (studentAuthorIds !== undefined && canUpdateAuthors) {
+      await prisma.journalStudentAuthor.deleteMany({ where: { journalId } })
+      if (studentAuthorIds.length > 0) {
+        await prisma.journalStudentAuthor.createMany({
+          data: studentAuthorIds.map((userId: string) => ({ journalId, userId })),
         })
-
-        if (studentAuthorIds.length > 0) {
-          await prisma.journalStudentAuthor.createMany({
-            data: studentAuthorIds.map((userId: string) => ({
-              journalId,
-              userId,
-            })),
-          })
-        }
-      }
-
-      // Update faculty authors with roles
-      if (facultyAuthorIds !== undefined && principalInvestigatorId) {
-        await prisma.journalTeacherAuthor.deleteMany({
-          where: { journalId },
-        })
-
-        if (facultyAuthorIds.length > 0) {
-          await prisma.journalTeacherAuthor.createMany({
-            data: facultyAuthorIds.map((userId: string) => ({
-              journalId,
-              userId,
-              role:
-                userId === principalInvestigatorId
-                  ? JournalFacultyRole.PI
-                  : JournalFacultyRole.CO_PI,
-            })),
-          })
-        }
       }
     }
 
-    // Update journal
-    const updatedJournal = await prisma.journal.update({
+    if (facultyAuthorIds !== undefined && canUpdateAuthors) {
+      await prisma.journalTeacherAuthor.deleteMany({ where: { journalId } })
+      if (facultyAuthorIds.length > 0) {
+        await prisma.journalTeacherAuthor.createMany({
+          data: facultyAuthorIds.map((userId: string) => ({ journalId, userId })),
+        })
+      }
+    }
+
+    // Apply JournalDetails update if needed
+    if (Object.keys(detailsUpdate).length > 0) {
+      await prisma.journalDetails.update({
+        where: { id: existingJournal.journalDetailsId },
+        data: detailsUpdate,
+      })
+    }
+
+    // Apply paper update
+    const updatedJournal = await prisma.journalPaper.update({
       where: { id: journalId },
-      data: updateData,
-      include: {
-        studentAuthors: { include: { user: true } },
-        facultyAuthors: { include: { user: true } },
-      },
+      data: paperUpdate,
+      include: authorInclude,
     })
 
     return NextResponse.json({ journal: updatedJournal })
@@ -202,10 +209,10 @@ export async function PATCH(
   }
 }
 
-// ─── DELETE - Delete single journal ──────────────────────────────────────────
+// ─── DELETE ───────────────────────────────────────────────────────────────────
 
 export async function DELETE(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -217,14 +224,11 @@ export async function DELETE(
     const { user } = session
     const { id: journalId } = await params
 
-    // Fetch journal with authors
     const journal = await getJournalWithAuthors(journalId)
-
     if (!journal) {
       return NextResponse.json({ error: 'Journal not found' }, { status: 404 })
     }
 
-    // Check delete permissions
     if (!canDeleteJournal(journal, user.id, user.role)) {
       return NextResponse.json(
         { error: 'You do not have permission to delete this journal' },
@@ -232,10 +236,7 @@ export async function DELETE(
       )
     }
 
-    // Delete journal (cascade will handle authors)
-    await prisma.journal.delete({
-      where: { id: journalId },
-    })
+    await prisma.journalPaper.delete({ where: { id: journalId } })
 
     return NextResponse.json({ message: 'Journal deleted successfully' })
   } catch (error) {

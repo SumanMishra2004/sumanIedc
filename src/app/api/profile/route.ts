@@ -55,12 +55,11 @@ export async function GET(req: NextRequest) {
       achievements,
     ] = await Promise.all([
       // Journals
-      prisma.journal.findMany({
+      prisma.journalPaper.findMany({
         where: { ...publicFilter, ...studentOrFacultyFilter },
         select: {
           id: true,
           title: true,
-          journalName: true,
           abstract: true,
           keywords: true,
           doi: true,
@@ -68,13 +67,18 @@ export async function GET(req: NextRequest) {
           publicationDate: true,
           journalStatus: true,
           isPublic: true,
-          scope: true,
-          indexing: true,
-          quartile: true,
-          impactFactor: true,
-          publisher: true,
-          imageUrl: true,
+          coverImage: true,
           createdAt: true,
+          journalDetails: {
+            select: {
+              journalName: true,
+              scope: true,
+              indexing: true,
+              quartile: true,
+              impactFactor: true,
+              publisher: true,
+            },
+          },
           studentAuthors: { include: { user: { select: { id: true, name: true, image: true } } } },
           facultyAuthors: { include: { user: { select: { id: true, name: true, image: true } } } },
         },

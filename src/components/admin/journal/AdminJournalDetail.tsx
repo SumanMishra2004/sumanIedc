@@ -51,10 +51,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { updateAdminJournal } from "@/lib/admin/adminJournalApi"
-import { Journal } from "@/types/journal"
+import { JournalPaper } from "@/types/journal"
 
 interface AdminJournalDetailProps {
-  journal: Journal | null
+  journal: JournalPaper | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onUpdate: () => void
@@ -141,23 +141,22 @@ export default function AdminJournalDetail({
       setJournalStatus(journal.journalStatus)
       setIsPublic(journal.isPublic)
       setTitle(journal.title || "")
-      setJournalName(journal.journalName || "")
-      setPublisher(journal.publisher || "")
+      setJournalName((journal as any).journalDetails?.journalName || (journal as any).journalName || "")
+      setPublisher((journal as any).journalDetails?.publisher || (journal as any).publisher || "")
       setDoi(journal.doi || "")
       setPaperLink(journal.paperLink || "")
-      setImpactFactor(journal.impactFactor?.toString() || "")
-      setQuartile(journal.quartile || "NOT_APPLICABLE")
-      setIndexing(journal.indexing || "")
-      setScope(journal.scope || "")
-      setReviewType(journal.reviewType || "")
-      setAccessType(journal.accessType || "")
-      setPublicationMode(journal.publicationMode || "")
+      setImpactFactor((journal as any).journalDetails?.impactFactor?.toString() || (journal as any).impactFactor?.toString() || "")
+      setQuartile((journal as any).journalDetails?.quartile || (journal as any).quartile || "NOT_APPLICABLE")
+      setIndexing((journal as any).journalDetails?.indexing || (journal as any).indexing || "")
+      setScope((journal as any).journalDetails?.scope || (journal as any).scope || "")
+      setReviewType((journal as any).journalDetails?.reviewType || (journal as any).reviewType || "")
+      setAccessType((journal as any).journalDetails?.accessType || (journal as any).accessType || "")
+      setPublicationMode((journal as any).journalDetails?.publicationMode || (journal as any).publicationMode || "")
       setPublicationDate(
         journal.publicationDate
           ? new Date(journal.publicationDate).toISOString().substring(0, 10)
           : ""
       )
-      setSerialNo(journal.serialNo || "")
       setAbstract(journal.abstract || "")
       setKeywords(journal.keywords?.join(", ") || "")
       setRegistrationFees(journal.registrationFees?.toString() || "")
@@ -265,7 +264,6 @@ export default function AdminJournalDetail({
       accessType,
       publicationMode,
       publicationDate: publicationDate !== "" ? new Date(publicationDate) : null,
-      serialNo,
       abstract,
       keywords: parsedKeywords,
       registrationFees: registrationFees !== "" ? parseFloat(registrationFees) : null,
@@ -315,7 +313,7 @@ export default function AdminJournalDetail({
               {journal.title}
             </SheetTitle>
             <SheetDescription className="text-xs font-mono text-muted-foreground mt-1">
-              Serial No: {journal.serialNo}
+              ID: {journal.id}
             </SheetDescription>
           </SheetHeader>
         </div>
@@ -339,8 +337,8 @@ export default function AdminJournalDetail({
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 divide-y divide-border md:divide-y-0">
                   <div className="divide-y divide-border">
-                    <DetailRow icon={BookOpen} label="Journal Name" value={journal.journalName} />
-                    <DetailRow icon={Globe} label="Publisher" value={journal.publisher} />
+                    <DetailRow icon={BookOpen} label="Journal Name" value={(journal as any).journalDetails?.journalName ?? (journal as any).journalName} />
+                    <DetailRow icon={Globe} label="Publisher" value={(journal as any).journalDetails?.publisher ?? (journal as any).publisher} />
                     <DetailRow
                       icon={Calendar}
                       label="Publication Date"
@@ -372,15 +370,15 @@ export default function AdminJournalDetail({
                     />
                   </div>
                   <div className="divide-y divide-border">
-                    <DetailRow icon={Layers} label="Indexing" value={formatLabel(journal.indexing)} />
-                    <DetailRow icon={Layers} label="Quartile" value={journal.quartile} />
+                    <DetailRow icon={Layers} label="Indexing" value={formatLabel((journal as any).journalDetails?.indexing ?? (journal as any).indexing ?? "")} />
+                    <DetailRow icon={Layers} label="Quartile" value={(journal as any).journalDetails?.quartile ?? (journal as any).quartile} />
                     <DetailRow
                       icon={Layers}
                       label="Impact Factor"
                       value={
-                        journal.impactFactor ? (
+                        ((journal as any).journalDetails?.impactFactor ?? (journal as any).impactFactor) ? (
                           <Badge variant="secondary" className="font-mono">
-                            {journal.impactFactor.toFixed(3)}
+                            {((journal as any).journalDetails?.impactFactor ?? (journal as any).impactFactor).toFixed(3)}
                           </Badge>
                         ) : null
                       }
@@ -411,12 +409,12 @@ export default function AdminJournalDetail({
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 divide-y divide-border md:divide-y-0">
                   <div className="divide-y divide-border">
-                    <DetailRow icon={Globe} label="Scope" value={formatLabel(journal.scope)} />
-                    <DetailRow icon={Info} label="Review Type" value={formatLabel(journal.reviewType)} />
-                    <DetailRow icon={Info} label="Access Type" value={formatLabel(journal.accessType)} />
+                    <DetailRow icon={Globe} label="Scope" value={formatLabel((journal as any).journalDetails?.scope ?? (journal as any).scope ?? "")} />
+                    <DetailRow icon={Info} label="Review Type" value={formatLabel((journal as any).journalDetails?.reviewType ?? (journal as any).reviewType ?? "")} />
+                    <DetailRow icon={Info} label="Access Type" value={formatLabel((journal as any).journalDetails?.accessType ?? (journal as any).accessType ?? "")} />
                   </div>
                   <div className="divide-y divide-border">
-                    <DetailRow icon={Info} label="Publication Mode" value={formatLabel(journal.publicationMode)} />
+                    <DetailRow icon={Info} label="Publication Mode" value={formatLabel((journal as any).journalDetails?.publicationMode ?? (journal as any).publicationMode ?? "")} />
                     <DetailRow
                       icon={Coins}
                       label="Registration Fees"
@@ -584,14 +582,14 @@ export default function AdminJournalDetail({
                     <div>
                       <p className="text-sm font-semibold">Journal Cover Image / Acceptance Letter</p>
                       <p className="text-xs text-muted-foreground">
-                        {journal.imageUrl ? "Image uploaded" : "No image uploaded"}
+                        {journal.coverImage ? "Image uploaded" : "No image uploaded"}
                       </p>
                     </div>
                   </div>
-                  {journal.imageUrl && (
+                  {journal.coverImage && (
                     <div className="flex gap-2">
                       <Button variant="outline" size="sm" asChild>
-                        <a href={journal.imageUrl} target="_blank" rel="noreferrer">
+                        <a href={journal.coverImage} target="_blank" rel="noreferrer">
                           <Eye className="h-4 w-4 mr-1.5" /> View
                         </a>
                       </Button>

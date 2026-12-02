@@ -36,9 +36,9 @@ const TYPE_TO_FIELD: Record<PublicationType, string> = {
 }
 
 /** Maps a PublicationType to the Prisma model name (for the existence check) */
-type ResearchModel = 'journal' | 'bookChapter' | 'conference' | 'patent' | 'copyright'
+type ResearchModel = 'journalPaper' | 'bookChapter' | 'conference' | 'patent' | 'copyright'
 const TYPE_TO_MODEL: Record<PublicationType, ResearchModel> = {
-  JOURNAL:     'journal',
+  JOURNAL:     'journalPaper',
   CONFERENCE:  'conference',
   BOOKCHAPTER: 'bookChapter',
   PATENT:      'patent',
@@ -139,7 +139,8 @@ export async function GET(
     const mappings = await prisma.grantInMapping.findMany({
       where: { grantInId: grantId },
       include: {
-        journal:     { select: { id: true, title: true, journalName: true, journalStatus: true } },
+        journal:     { select: { id: true, title: true, journalStatus: true,
+                        journalDetails: { select: { journalName: true } } } },
         conference:  { select: { id: true, conferenceName: true, conferenceStatus: true } },
         bookChapter: { select: { id: true, title: true, bookChapterStatus: true } },
         patent:      { select: { id: true, title: true, patentStatus: true } },

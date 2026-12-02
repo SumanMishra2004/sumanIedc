@@ -37,7 +37,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import type { Journal } from "@/types/journal"
+import type { JournalPaper } from "@/types/journal"
 import { getJournalById } from "@/lib/research/journalApi"
 import { motion } from "motion/react"
 
@@ -54,7 +54,7 @@ export function JournalViewDialog({
   setOpen,
   setViewingJournalId,
 }: JournalViewDialogProps) {
-  const [journal, setJournal] = React.useState<Journal | null>(null)
+  const [journal, setJournal] = React.useState<JournalPaper | null>(null)
   const [loading, setLoading] = React.useState(false)
   const [coverImageLoading, setCoverImageLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
@@ -192,13 +192,13 @@ export function JournalViewDialog({
                     {/* Cover Image/Poster */}
                     <div className="xl:col-span-1">
                       <div className="group relative aspect-[3/4] rounded-3xl overflow-hidden border-4 border-primary/20 bg-gradient-to-br from-card/50 to-muted shadow-2xl hover:shadow-3xl transition-all duration-500 hover:-translate-y-2">
-                        {journal.imageUrl ? (
+                        {journal.coverImage ? (
                           <>
                             {coverImageLoading && (
                               <div className="absolute inset-0 bg-muted/80 animate-pulse" />
                             )}
                             <Image
-                              src={journal.imageUrl}
+                              src={journal.coverImage}
                               alt={`${journal.title} cover`}
                               fill
                               className="object-cover group-hover:scale-110 transition-transform duration-700"
@@ -335,28 +335,28 @@ export function JournalViewDialog({
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                             <DetailCell
                               icon={<Hash className="w-4 h-4 text-primary" />}
-                              label="Serial Number"
-                              value={journal.serialNo}
+                              label="ISSN"
+                              value={(journal as any).journalDetails?.issn ?? "—"}
                             />
                             <DetailCell
                               icon={<Building2 className="w-4 h-4 text-purple-400" />}
                               label="Journal Name"
-                              value={journal.journalName}
+                              value={(journal as any).journalDetails?.journalName ?? (journal as any).journalName}
                             />
                             <DetailCell
                               icon={<Globe className="w-4 h-4 text-blue-400" />}
                               label="Publisher"
-                              value={journal.publisher || "—"}
+                              value={(journal as any).journalDetails?.publisher ?? (journal as any).publisher ?? "—"}
                             />
                             <DetailCell
                               icon={<Award className="w-4 h-4 text-yellow-400" />}
                               label="Indexing / Scope"
-                              value={`${journal.indexing} (${journal.scope})`}
+                              value={`${(journal as any).journalDetails?.indexing ?? (journal as any).indexing} (${(journal as any).journalDetails?.scope ?? (journal as any).scope})`}
                             />
                             <DetailCell
                               icon={<CheckCircle className="w-4 h-4 text-emerald-400" />}
                               label="Review & Access"
-                              value={`${journal.reviewType.replace(/_/g, " ")} | ${journal.accessType.replace(/_/g, " ")}`}
+                              value={`${((journal as any).journalDetails?.reviewType ?? (journal as any).reviewType ?? "").replace(/_/g, " ")} | ${((journal as any).journalDetails?.accessType ?? (journal as any).accessType ?? "").replace(/_/g, " ")}`}
                             />
                             <DetailCell
                               icon={<Calendar className="w-4 h-4 text-indigo-400" />}
@@ -371,13 +371,13 @@ export function JournalViewDialog({
                                   : "Pending"
                               }
                             />
-                            {journal.impactFactor !== null && (
+                            {((journal as any).journalDetails?.impactFactor ?? (journal as any).impactFactor) !== null && (
                               <DetailCell
                                 icon={<TrendingUp className="w-4 h-4 text-green-400" />}
                                 label="Impact Factor"
-                                value={`${journal.impactFactor.toFixed(2)} ${
-                                  journal.impactFactorDate
-                                    ? `(${new Date(journal.impactFactorDate).getFullYear()})`
+                                value={`${((journal as any).journalDetails?.impactFactor ?? (journal as any).impactFactor).toFixed(2)} ${
+                                  ((journal as any).journalDetails?.impactFactorDate ?? (journal as any).impactFactorDate)
+                                    ? `(${new Date((journal as any).journalDetails?.impactFactorDate ?? (journal as any).impactFactorDate).getFullYear()})`
                                     : ""
                                 }`}
                               />
@@ -385,7 +385,7 @@ export function JournalViewDialog({
                             <DetailCell
                               icon={<Award className="w-4 h-4 text-orange-400" />}
                               label="Quartile / Mode"
-                              value={`${journal.quartile} | ${journal.publicationMode}`}
+                              value={`${(journal as any).journalDetails?.quartile ?? (journal as any).quartile} | ${(journal as any).journalDetails?.publicationMode ?? (journal as any).publicationMode}`}
                             />
                             {journal.registrationFees !== null && (
                               <DetailCell

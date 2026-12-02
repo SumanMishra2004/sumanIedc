@@ -1,197 +1,139 @@
 import prisma from "@/lib/prisma"
-import { JournalAccessType, JournalIndexing, JournalPublicationMode, JournalQuartile, JournalReviewType, JournalScope, JournalStatus, TeacherStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
-// GET - List all journals with filtering, pagination, and search
+const authorInclude = {
+  studentAuthors: {
+    include: { user: { select: { id: true, name: true, email: true, image: true } } },
+  },
+  facultyAuthors: {
+    include: { user: { select: { id: true, name: true, email: true, image: true } } },
+  },
+  journalDetails: true,
+} as const
+
 export async function GET(req: NextRequest) {
   try {
- 
-    const searchParams = req.nextUrl.searchParams
+    const sp = req.nextUrl.searchParams
 
-    // Pagination
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '10')
-    const skip = (page - 1) * limit
+    const page  = Math.max(1, parseInt(sp.get('page')  ?? '1'))
+    const limit = Math.min(100, Math.max(1, parseInt(sp.get('limit') ?? '10')))
+    const skip  = (page - 1) * limit
+    const sortBy    = sp.get('sortBy')    ?? 'createdAt'
+    const sortOrder = (sp.get('sortOrder') ?? 'desc') as 'asc' | 'desc'
 
-    // Sorting
-    const sortBy = searchParams.get('sortBy') || 'createdAt'
-    const sortOrder = searchParams.get('sortOrder') || 'desc'
-
-    // Filters
-    const journalStatus = searchParams.get('journalStatus')
-    const teacherStatus = searchParams.get('teacherStatus')
-    const isPublic = searchParams.get('isPublic')
-    const scope = searchParams.get('scope')
-    const reviewType = searchParams.get('reviewType')
-    const accessType = searchParams.get('accessType')
-    const indexing = searchParams.get('indexing')
-    const quartile = searchParams.get('quartile')
-    const publicationMode = searchParams.get('publicationMode')
-    const keyword = searchParams.get('keyword')
-    const publisher = searchParams.get('publisher')
-    const search = searchParams.get('search')
-
-    // Date range filters
-    const createdFrom = searchParams.get('createdFrom')
-    const createdTo = searchParams.get('createdTo')
-    const publishedFrom = searchParams.get('publishedFrom')
-    const publishedTo = searchParams.get('publishedTo')
-
-    // Fee range filters
-    const minRegistrationFees = searchParams.get('minRegistrationFees')
-    const maxRegistrationFees = searchParams.get('maxRegistrationFees')
-    const minReimbursement = searchParams.get('minReimbursement')
-    const maxReimbursement = searchParams.get('maxReimbursement')
-
-    // Impact factor range filters
-    const minImpactFactor = searchParams.get('minImpactFactor')
-    const maxImpactFactor = searchParams.get('maxImpactFactor')
-
-    // Build where clause
-    const where: any = {}
-
-    // HARD LOCK: public API ALWAYS filters to isPublic=true and PUBLISHED status.
-    // Client cannot override these via query params — doing so would leak private records.
-    where.isPublic      = true
-    where.journalStatus = 'PUBLISHED'
-
-    // Apply safe filters (client cannot override isPublic or journalStatus)
-
-    if (scope) {
-      where.scope = scope as JournalScope
+    // HARD LOCK: public API always enforces isPublic=true + PUBLISHED status
+    const where: Record<string, unknown> = {
+      isPublic:      true,
+      journalStatus: 'PUBLISHED',
     }
 
-    if (reviewType) {
-      where.reviewType = reviewType as JournalReviewType
-    }
+    // Paper-level filters
+    const keyword = sp.get('keyword')
+    if (keyword) where.keywords = { has: keyword }
 
-    if (accessType) {
-      where.accessType = accessType as JournalAccessType
-    }
-
-    if (indexing) {
-      where.indexing = indexing as JournalIndexing
-    }
-
-    if (quartile) {
-      where.quartile = quartile as JournalQuartile
-    }
-
-    if (publicationMode) {
-      where.publicationMode = publicationMode as JournalPublicationMode
-    }
-
-    if (keyword) {
-      where.keywords = {
-        has: keyword
+    const createdFrom = sp.get('createdFrom')
+    const createdTo   = sp.get('createdTo')
+    if (createdFrom || createdTo) {
+      where.createdAt = {
+        ...(createdFrom ? { gte: new Date(createdFrom) } : {}),
+        ...(createdTo   ? { lte: new Date(createdTo)   } : {}),
       }
     }
 
-    if (publisher) {
-      where.publisher = {
-        contains: publisher,
-        mode: 'insensitive'
+    const publishedFrom = sp.get('publishedFrom')
+    const publishedTo   = sp.get('publishedTo')
+    if (publishedFrom || publishedTo) {
+      where.publicationDate = {
+        ...(publishedFrom ? { gte: new Date(publishedFrom) } : {}),
+        ...(publishedTo   ? { lte: new Date(publishedTo)   } : {}),
       }
     }
 
-    // Search across multiple fields
+    const minFees = sp.get('minRegistrationFees')
+    const maxFees = sp.get('maxRegistrationFees')
+    if (minFees || maxFees) {
+      where.registrationFees = {
+        ...(minFees ? { gte: parseFloat(minFees) } : {}),
+        ...(maxFees ? { lte: parseFloat(maxFees) } : {}),
+      }
+    }
+
+    const minReimb = sp.get('minReimbursement')
+    const maxReimb = sp.get('maxReimbursement')
+    if (minReimb || maxReimb) {
+      where.reimbursement = {
+        ...(minReimb ? { gte: parseFloat(minReimb) } : {}),
+        ...(maxReimb ? { lte: parseFloat(maxReimb) } : {}),
+      }
+    }
+
+    // JournalDetails-level filters (via nested where)
+    const detailsFilter: Record<string, unknown> = {}
+
+    const scope           = sp.get('scope')
+    const reviewType      = sp.get('reviewType')
+    const accessType      = sp.get('accessType')
+    const indexing        = sp.get('indexing')
+    const quartile        = sp.get('quartile')
+    const publicationMode = sp.get('publicationMode')
+    const publisher       = sp.get('publisher')
+    const minIF           = sp.get('minImpactFactor')
+    const maxIF           = sp.get('maxImpactFactor')
+
+    if (scope)           detailsFilter.scope           = scope
+    if (reviewType)      detailsFilter.reviewType      = reviewType
+    if (accessType)      detailsFilter.accessType      = accessType
+    if (indexing)        detailsFilter.indexing        = indexing
+    if (quartile)        detailsFilter.quartile        = quartile
+    if (publicationMode) detailsFilter.publicationMode = publicationMode
+    if (publisher)       detailsFilter.publisher       = { contains: publisher, mode: 'insensitive' }
+    if (minIF || maxIF)  detailsFilter.impactFactor    = {
+      ...(minIF ? { gte: parseFloat(minIF) } : {}),
+      ...(maxIF ? { lte: parseFloat(maxIF) } : {}),
+    }
+
+    if (Object.keys(detailsFilter).length > 0) {
+      where.journalDetails = { is: detailsFilter }
+    }
+
+    // Full-text search
+    const search = sp.get('search')
     if (search) {
       where.OR = [
-        { title: { contains: search, mode: 'insensitive' } },
-        { journalName: { contains: search, mode: 'insensitive' } },
+        { title:    { contains: search, mode: 'insensitive' } },
         { abstract: { contains: search, mode: 'insensitive' } },
-        { publisher: { contains: search, mode: 'insensitive' } },
-        { serialNo: { contains: search, mode: 'insensitive' } },
-        { doi: { contains: search, mode: 'insensitive' } }
+        { doi:      { contains: search, mode: 'insensitive' } },
+        {
+          journalDetails: {
+            is: {
+              OR: [
+                { journalName: { contains: search, mode: 'insensitive' } },
+                { publisher:   { contains: search, mode: 'insensitive' } },
+                { issn:        { contains: search, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
       ]
     }
 
-    // Date range filters
-    if (createdFrom || createdTo) {
-      where.createdAt = {}
-      if (createdFrom) where.createdAt.gte = new Date(createdFrom)
-      if (createdTo) where.createdAt.lte = new Date(createdTo)
-    }
-
-    if (publishedFrom || publishedTo) {
-      where.publicationDate = {}
-      if (publishedFrom) where.publicationDate.gte = new Date(publishedFrom)
-      if (publishedTo) where.publicationDate.lte = new Date(publishedTo)
-    }
-
-    // Fee range filters
-    if (minRegistrationFees || maxRegistrationFees) {
-      where.registrationFees = {}
-      if (minRegistrationFees) where.registrationFees.gte = parseFloat(minRegistrationFees)
-      if (maxRegistrationFees) where.registrationFees.lte = parseFloat(maxRegistrationFees)
-    }
-
-    if (minReimbursement || maxReimbursement) {
-      where.reimbursement = {}
-      if (minReimbursement) where.reimbursement.gte = parseFloat(minReimbursement)
-      if (maxReimbursement) where.reimbursement.lte = parseFloat(maxReimbursement)
-    }
-
-    // Impact factor range filters
-    if (minImpactFactor || maxImpactFactor) {
-      where.impactFactor = {}
-      if (minImpactFactor) where.impactFactor.gte = parseFloat(minImpactFactor)
-      if (maxImpactFactor) where.impactFactor.lte = parseFloat(maxImpactFactor)
-    }
-
-    // Fetch data with pagination
     const [journals, total] = await Promise.all([
-      prisma.journal.findMany({
+      prisma.journalPaper.findMany({
         where,
         skip,
         take: limit,
-        orderBy: {
-          [sortBy]: sortOrder
-        },
-        include: {
-          studentAuthors: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  image: true
-                }
-              }
-            }
-          },
-          facultyAuthors: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  image: true
-                }
-              }
-            }
-          }
-        }
+        orderBy: { [sortBy]: sortOrder },
+        include: authorInclude,
       }),
-      prisma.journal.count({ where })
+      prisma.journalPaper.count({ where }),
     ])
 
     return NextResponse.json({
       journals,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit)
-      }
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
     })
   } catch (error) {
-    console.error('Error fetching journals:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
+    console.error('Error fetching public journals:', error)
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
