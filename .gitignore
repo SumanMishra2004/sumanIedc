@@ -19,7 +19,7 @@
 certs
 # production
 /build
-
+/.vscode/
 # misc
 .DS_Store
 *.pem
@@ -44,3 +44,6 @@ next-env.d.ts
 
 
 .env
+.gitignore
+.vscode/settings.json
+.vscode/settings.json
