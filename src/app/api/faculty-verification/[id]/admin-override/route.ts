@@ -70,6 +70,10 @@ export async function POST(
       return NextResponse.json({ error: 'Verification request not found' }, { status: 404 })
     }
 
+    if (request.researchType === 'JOURNAL') {
+      return NextResponse.json({ error: 'Use the authenticated journal workflow', code: 'JOURNAL_WORKFLOW_REQUIRED' }, { status: 409 })
+    }
+
     // Replay prevention — tokenUsed pre-check
     if (request.tokenUsed && request.status !== FacultyVerificationStatus.PENDING) {
       // Allow ADMIN to override already-resolved requests (that is the point of an override)
@@ -160,9 +164,6 @@ async function updateTeacherAuthorStatus(
   data: { verificationStatus: 'ACCEPTED' | 'REJECTED'; userId?: string },
 ) {
   switch (researchType) {
-    case 'JOURNAL':
-      await tx.journalTeacherAuthor.updateMany({ where: { journalId: researchId, verificationRequestId: requestId }, data })
-      break
     case 'BOOK_CHAPTER':
       await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: researchId, verificationRequestId: requestId }, data })
       break

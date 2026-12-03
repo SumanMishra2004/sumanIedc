@@ -1,4 +1,5 @@
 import { AppSidebar } from "@/components/app-sidebar";
+import { getJournalDashboardActor } from "@/lib/research/journal-dashboard";
 import { SiteHeader } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { CompleteProfileDialog } from "@/components/profile/CompleteProfileDialog";
@@ -51,6 +52,7 @@ export default async function Layout({
 
   // Fetch user's grants for sidebar (cached per user, invalidated on grant mutations)
   let grants: { id: string; projectCode: string | null }[] = [];
+  const actor = session?.user?.id ? await getJournalDashboardActor(session.user.id) : null;
   if (session?.user?.id) {
     grants = await getCachedGrants(session.user.id, session.user.role ?? "STUDENT");
   }
@@ -65,7 +67,7 @@ export default async function Layout({
       }
       className="h-screen overflow-hidden"
     >
-      <AppSidebar variant="inset" grants={grants} />
+      <AppSidebar variant="inset" grants={grants} journalRole={actor?.role} />
       <SidebarInset className="min-w-0 overflow-hidden flex flex-col">
         <SiteHeader />
         <div className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-gradient" data-lenis-prevent>

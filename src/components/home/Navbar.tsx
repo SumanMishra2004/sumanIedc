@@ -312,7 +312,6 @@ export default function Navbar({ data }: { data?: any }) {
     const topRow = topRowRef.current;
     if (!navbar || !topRow) return;
 
-    const topHeight        = topRow.scrollHeight;
     const SCROLL_THRESHOLD = 80;
 
     const onScroll = () => {
@@ -327,6 +326,7 @@ export default function Navbar({ data }: { data?: any }) {
           paddingBottom: 0,
           duration: 0.45,
           ease: "power3.inOut",
+          overwrite: "auto",
           onComplete: () => { topRow.style.overflow = "hidden"; },
         });
         gsap.to(navbar, {
@@ -338,12 +338,12 @@ export default function Navbar({ data }: { data?: any }) {
         isCollapsed.current = false;
         topRow.style.overflow = "";
         gsap.to(topRow, {
-          height: topHeight,
+          height: "auto",
           opacity: 1,
-          paddingTop: "0.2rem",
-          paddingBottom: "0.2rem",
+          clearProps: "height,paddingTop,paddingBottom",
           duration: 0.45,
           ease: "power3.inOut",
+          overwrite: "auto",
         });
         gsap.to(navbar, { boxShadow: "none", duration: 0.3 });
       }
@@ -367,8 +367,8 @@ export default function Navbar({ data }: { data?: any }) {
         >
           <div className=" mx-auto px-4 sm:px-6 lg:px-10 flex items-center justify-between gap-3">
 
-            {/* LEFT LOGO – hidden on xs, shown sm+ */}
-            <div className="hidden sm:flex shrink-0 items-center gap-2 lg:gap-3">
+            {/* LEFT LOGO – visible with desktop navigation */}
+            <div className="hidden md:flex shrink-0 items-center gap-2 lg:gap-3">
               <Image src={iemLogoSrc} alt="Institute Logo" width={95} height={95} className=" object-cover dark:invert" />
             </div>
 
@@ -377,8 +377,8 @@ export default function Navbar({ data }: { data?: any }) {
               <Image src={iedcLogoSrc} alt="IEDC Logo" width={60} height={60} className=" object-cover dark:invert" />
             </div>
 
-            {/* RIGHT LOGO – hidden on xs, shown sm+ */}
-            <div className="hidden sm:flex shrink-0 items-center gap-2 lg:gap-3">
+            {/* RIGHT LOGO – visible with desktop navigation */}
+            <div className="hidden md:flex shrink-0 items-center gap-2 lg:gap-3">
               <Image src={uemLogoSrc} alt="Partner Logo" width={95} height={95} className=" object-cover dark:invert" />
             </div>
 
@@ -482,8 +482,10 @@ export default function Navbar({ data }: { data?: any }) {
 
             {/* Hamburger – mobile only */}
             <button
-              className="md:hidden shrink-0 ml-2 p-2 rounded-md focus:outline-none"
+              className="ml-2 grid size-11 shrink-0 place-items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary md:hidden"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-site-navigation"
               onClick={() => setMenuOpen(v => !v)}
             >
               <MenuIcon open={menuOpen} />
@@ -494,10 +496,11 @@ export default function Navbar({ data }: { data?: any }) {
 
         {/* ── Mobile Drawer ── */}
         <div
-          className={`md:hidden overflow-hidden transition-all duration-300 ease-in-out bg-background/98 border-t border-border/40 ${
-            menuOpen ? "max-h-screen border-t" : "max-h-0 border-t-0"
+          id="mobile-site-navigation"
+          inert={!menuOpen}
+          className={`absolute inset-x-0 top-full overflow-hidden border-border/40 bg-background/98 transition-[max-height] duration-300 ease-in-out md:hidden ${
+            menuOpen ? "max-h-[calc(100svh-var(--navbar-height,140px))] overflow-y-auto border-t" : "max-h-0"
           }`}
-          style={{ maxHeight: menuOpen ? "100vh" : "0" }}
         >
           <nav className="flex flex-col px-4 py-4 gap-1">
             {navLinks.map((link: any) => (

@@ -1,54 +1,17 @@
-import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
-import prisma from "@/lib/prisma";
-import { getJournalQueryFilter } from "@/lib/research/journalHelpers";
-import JournalTable from "@/components/journal/JournalTable";
+import { redirect } from 'next/navigation'
+import { auth } from '@/lib/auth'
+import JournalWorkspace from '@/components/journal/JournalWorkspace'
+import { journalDeskPath } from '@/lib/research/journal-access'
+import { getJournalDashboardActor } from '@/lib/research/journal-dashboard'
+import { objectId } from '@/lib/validations/journal-workflow'
 
-/**
- * Server component — fetches first page of journals at request time so
- * JournalTable renders immediately with data (no client-side loading flash).
- */
-export default async function JournalPage() {
-  const session = await auth();
-
-  if (!session?.user) {
-    redirect("/auth/signin");
-  }
-
-  const { id: userId, role: userRole } = session.user;
-  const where = getJournalQueryFilter(userId, userRole ?? "STUDENT");
-
-  const [journals, total] = await Promise.all([
-    prisma.journalPaper.findMany({
-      where,
-      take: 10,
-      skip: 0,
-      orderBy: { createdAt: "desc" },
-      include: {
-        journalDetails: true,
-        studentAuthors: {
-          include: {
-            user: { select: { id: true, name: true, email: true, image: true, department: true } },
-          },
-        },
-        facultyAuthors: {
-          include: {
-            user: { select: { id: true, name: true, email: true, image: true, department: true } },
-          },
-        },
-      },
-    }),
-    prisma.journalPaper.count({ where }),
-  ]);
-
-  return (
-    <div className="w-full h-full p-4 md:p-6 lg:p-8 flex flex-col gap-6">
-      <JournalTable
-        // Pass SSR data so the table renders instantly
-        initialData={journals as any}
-        initialTotal={total}
-        session={session}
-      />
-    </div>
-  );
+export default async function JournalPage({ searchParams }: { searchParams: Promise<{ paper?: string; request?: string; view?: string }> }) {
+  const session = await auth()
+  if (!session?.user?.id) redirect('/auth/signin')
+  const actor = await getJournalDashboardActor(session.user.id)
+  if (!actor) redirect('/auth/signin')
+  if (actor.role === 'ADMIN') redirect(journalDeskPath)
+  const { paper, request, view } = await searchParams
+  const initial = objectId.safeParse(paper)
+  return <JournalWorkspace key={[view, paper, request].join(':')} actor={actor} initialId={initial.data} initialRequest={objectId.safeParse(request).data} initialView={view} />
 }

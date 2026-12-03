@@ -34,8 +34,8 @@ export function sanitizeFileUrl(url: string | null | undefined): string | null {
   return url;
 }
 
-export async function uploadFile( file: File) {
-  const bucketId = process.env.NEXT_PUBLIC_APPWRITE_BUCKET_ID!;
+export async function uploadFile(file: File, bucketId = process.env.NEXT_PUBLIC_APPWRITE_BUCKET_ID) {
+  if (!bucketId) throw new Error('Appwrite storage bucket is not configured');
   try {
     const uploadedFile = await storage.createFile(
       bucketId,

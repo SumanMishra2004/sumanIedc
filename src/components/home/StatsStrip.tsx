@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import type { HomePageData } from "@/types/content";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -77,7 +78,7 @@ function Counter({ target, duration = 2 }: { target: number; duration?: number }
 }
 
 /* ── Main ─────────────────────────────────────────────────────── */
-export default function StatsStrip({ data }: { data?: any[] | null }) {
+export default function StatsStrip({ data }: { data?: HomePageData["stats"] }) {
   const rowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -110,27 +111,27 @@ export default function StatsStrip({ data }: { data?: any[] | null }) {
   return (
     <div
       ref={rowRef}
-      className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border/20 border-y border-border/40 [perspective:1000px] w-full"
+      className="grid w-full shrink-0 grid-cols-2 gap-px overflow-x-clip border-y border-border/40 bg-border/20 [perspective:1000px] md:grid-cols-3 lg:grid-cols-6"
     >
       {statsList.map((s, i) => (
         <div
           key={i}
-          className="stat-card bg-background dark:bg-card text-foreground px-4 sm:px-6 lg:px-8 py-8 sm:py-12 relative cursor-default overflow-hidden hover:bg-muted/30 dark:hover:bg-muted/10 transition-colors duration-300 group"
+          className="stat-card group relative min-w-0 overflow-hidden bg-background px-[clamp(0.625rem,1.6vw,2rem)] py-[clamp(0.875rem,1.8svh,1.25rem)] text-center text-foreground transition-colors duration-300 hover:bg-muted/30 md:py-[clamp(1rem,2.6svh,2rem)] md:text-left dark:bg-card dark:hover:bg-muted/10"
         >
           {/* left accent bar */}
           <div className="absolute bottom-0 left-0 w-[3px] h-full bg-primary scale-y-0 transition-transform duration-300 origin-bottom group-hover:scale-y-100" />
 
           {/* number */}
-          <div className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tighter leading-none mb-3 text-foreground transition-colors duration-300 group-hover:text-primary font-['Syne']">
+          <div className="mb-1.5 font-[family-name:var(--font-syne)] text-[clamp(1.625rem,7vw,2.5rem)] leading-none font-bold tracking-tighter text-foreground tabular-nums transition-colors duration-300 group-hover:text-primary md:mb-2 md:text-[clamp(2rem,min(4.5vw,6.5svh),3.75rem)] lg:text-[clamp(2rem,min(3.7vw,6.5svh),3.75rem)]">
             {s.prefix ?? ""}
             <Counter target={parseInt(s.value)} duration={2} />
             {s.suffix}
           </div>
 
-          <div className="text-[13px] font-semibold tracking-wider uppercase mb-1.5 text-foreground">
+          <div className="mb-1 text-[11px] font-semibold tracking-wide text-foreground uppercase sm:text-[13px]">
             {s.label}
           </div>
-          <div className="text-[12px] text-foreground/45 dark:text-white/35 leading-normal">
+          <div className="text-[11px] leading-normal text-foreground/45 sm:text-xs dark:text-white/35">
             {s.sub}
           </div>
         </div>

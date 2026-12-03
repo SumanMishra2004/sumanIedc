@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import Navbar from "./Navbar";
+import type { HomePageData } from "@/types/content";
 
 /**
  * NavbarWrapper component that provides proper spacing for content below the navbar.
@@ -9,60 +10,29 @@ import Navbar from "./Navbar";
  * - Expanded: ~140px (logo strip + nav bar)
  * - Collapsed: ~45px (nav bar only, when scrolled)
  */
-export default function NavbarWrapper({ children, homePageData }: { children: React.ReactNode; homePageData?: any }) {
-  const [navbarHeight, setNavbarHeight] = useState(140); // Initial expanded height
+export default function NavbarWrapper({ children, homePageData }: { children: React.ReactNode; homePageData?: HomePageData | null }) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const wrapper = wrapperRef.current;
+    const navbar = wrapper?.querySelector("header");
+    if (!wrapper || !navbar) return;
+
     const updateNavbarHeight = () => {
-      const navbar = document.querySelector("header");
-      if (navbar) {
-        setNavbarHeight(navbar.offsetHeight);
-      }
+      wrapper.style.setProperty("--navbar-height", `${navbar.getBoundingClientRect().height}px`);
     };
-
-    // Initial measurement
     updateNavbarHeight();
 
-    // Update on scroll (navbar collapses)
-    const handleScroll = () => {
-      updateNavbarHeight();
-    };
-
-    // Update on resize
-    const handleResize = () => {
-      updateNavbarHeight();
-    };
-
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleResize);
-
-    // Use ResizeObserver for more accurate navbar height tracking
-    const navbar = document.querySelector("header");
-    let resizeObserver: ResizeObserver | null = null;
-
-    if (navbar) {
-      resizeObserver = new ResizeObserver(() => {
-        updateNavbarHeight();
-      });
-      resizeObserver.observe(navbar);
-    }
-
-    return () => {
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleResize);
-      if (resizeObserver && navbar) {
-        resizeObserver.unobserve(navbar);
-      }
-    };
+    const observer = new ResizeObserver(updateNavbarHeight);
+    observer.observe(navbar, { box: "border-box" });
+    return () => observer.disconnect();
   }, []);
 
   return (
-    <>
+    <div ref={wrapperRef} className="contents" style={{ "--navbar-height": "140px" } as CSSProperties}>
       <Navbar data={homePageData} />
-      {/* Spacer to prevent content from hiding under fixed navbar */}
-      <div style={{ height: `${navbarHeight}px` }} className="shrink-0" />
-      {/* Main content */}
+      <div aria-hidden="true" className="h-[var(--navbar-height)] shrink-0" />
       <div className="flex-1 flex flex-col">{children}</div>
-    </>
+    </div>
   );
 }

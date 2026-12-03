@@ -111,6 +111,15 @@ model User {
   facultyGrantIns      GrantInTeacherAuthor[]       @relation("facultyGrantInAuthors")
   studentJournals      JournalStudentAuthor[]       @relation("studentJournalAuthors")
   facultyJournals      JournalTeacherAuthor[]       @relation("facultyJournalAuthors")
+  journalsCreated         JournalPaper[]               @relation("JournalCreator")
+  journalsDeleted         JournalPaper[]               @relation("JournalDeleter")
+  journalPiAssignments    JournalPiVerification[]      @relation("JournalAssignedPi")
+  journalPiDecisions      JournalPiVerification[]      @relation("JournalPiDecisionActor")
+  journalEditorialReviews JournalEditorialReview[]     @relation("JournalEditorialActor")
+  journalRequests         JournalRequest[]             @relation("JournalRequester")
+  journalRequestReviews   JournalRequest[]             @relation("JournalRequestReviewer")
+  journalVersions         JournalVersion[]             @relation("JournalVersionCreator")
+  journalAuditEvents      JournalAuditEvent[]          @relation("JournalAuditActor")
   notifications        Notification[]
   studentPatents       PatentStudentAuthor[]        @relation("studentPatentAuthors")
   facultyPatents       PatentTeacherAuthor[]        @relation("facultyPatentAuthors")
@@ -235,10 +244,10 @@ model JournalDetails {
   impactFactorDate DateTime?
   publicationMode  JournalPublicationMode
 
-  journals         JournalPaper[]
+  journals JournalPaper[]
 
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@map("journal_details")
 }
@@ -249,14 +258,14 @@ model JournalDetails {
 // ============================================
 
 model JournalPaper {
-  id               String                 @id @default(auto()) @map("_id") @db.ObjectId
+  id String @id @default(auto()) @map("_id") @db.ObjectId
 
-  title            String
-  abstract         String?
-  keywords         String[]
+  title    String
+  abstract String?
+  keywords String[]
 
-  coverImage       String?
-  documentUrl      String?
+  coverImage  String?
+  documentUrl String?
 
   publicationDate  DateTime?
   doi              String?
@@ -267,37 +276,83 @@ model JournalPaper {
   reimbursement    Float?
 
   // Journal metadata relation
-  journalDetailsId String                 @map("journal_details_id") @db.ObjectId
-  journalDetails   JournalDetails         @relation(fields: [journalDetailsId], references: [id])
+  journalDetailsId String         @map("journal_details_id") @db.ObjectId
+  journalDetails   JournalDetails @relation(fields: [journalDetailsId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   // Authors
-  studentAuthors   JournalStudentAuthor[] @relation("studentJournalAuthors")
-  facultyAuthors   JournalTeacherAuthor[] @relation("facultyJournalAuthors")
+  studentAuthors JournalStudentAuthor[] @relation("studentJournalAuthors")
+  facultyAuthors JournalTeacherAuthor[] @relation("facultyJournalAuthors")
 
   // Grant mapping
-  grantMappings    GrantInMapping[]
+  grantMappings GrantInMapping[]
 
   // Workflow
-  journalStatus    JournalStatus          @default(SUBMITTED)
-  teacherStatus    TeacherStatus          @default(UPLOADED)
+  journalStatus JournalStatus @default(SUBMITTED)
+  teacherStatus TeacherStatus @default(UPLOADED)
 
-  isPublic         Boolean                @default(false)
-  updateComment    String?
+  isPublic      Boolean @default(false)
+  updateComment String?
 
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  // Journal workflow. Legacy status fields above are retained for migration.
+  createdById      String?                 @db.ObjectId
+  createdBy        User?                   @relation("JournalCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submittedAt      DateTime?
+  contentRevision  Int                     @default(0)
+  writeRevision    Int                     @default(0)
+  migrationState   JournalMigrationState   @default(PENDING_BACKFILL)
+  publicationState JournalPublicationState @default(UNPUBLISHED)
+  firstPublishedAt DateTime?
+  deletedAt        DateTime?
+  deletedById      String?                 @db.ObjectId
+  deletedBy        User?                   @relation("JournalDeleter", fields: [deletedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  deletionReason   String?
+
+  currentPiVerificationId  String?                  @db.ObjectId
+  currentPiVerification    JournalPiVerification?   @relation("CurrentJournalPiVerification", fields: [currentPiVerificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentEditorialReviewId String?                  @db.ObjectId
+  currentEditorialReview   JournalEditorialReview?  @relation("CurrentJournalEditorialReview", fields: [currentEditorialReviewId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  publishedVersionId       String?                  @db.ObjectId
+  publishedVersion         JournalVersion?          @relation("PublishedJournalVersion", fields: [publishedVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  piVerifications          JournalPiVerification[]  @relation("JournalPiHistory")
+  editorialReviews         JournalEditorialReview[] @relation("JournalEditorialHistory")
+  requests                 JournalRequest[]
+  versions                 JournalVersion[]         @relation("JournalVersionHistory")
+  auditEvents              JournalAuditEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([journalDetailsId])
+  @@index([createdById, createdAt])
+  @@index([publicationState, deletedAt, createdAt])
+  @@index([migrationState])
+  @@index([currentPiVerificationId])
+  @@index([currentEditorialReviewId])
+  @@index([publishedVersionId])
   @@map("journals")
 }
 
 model JournalStudentAuthor {
   id        String       @id @default(auto()) @map("_id") @db.ObjectId
   journalId String       @map("journal_id") @db.ObjectId
-  userId    String       @map("user_id") @db.ObjectId
-  journal   JournalPaper @relation("studentJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
-  user      User         @relation("studentJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
+  userId    String?      @map("user_id") @db.ObjectId
+  journal   JournalPaper @relation("studentJournalAuthors", fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user      User?        @relation("studentJournalAuthors", fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  nameSnapshot        String?
+  emailSnapshot       String?
+  normalizedEmail     String?
+  institutionSnapshot String?
+  departmentSnapshot  String?
+  role                JournalStudentRole     @default(AUTHOR)
+  linkState           JournalAuthorLinkState @default(UNLINKED)
+  removedAt           DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  @@index([journalId, role, removedAt])
+  @@index([journalId, normalizedEmail])
+  @@index([userId, journalId])
   @@map("journal_student_authors")
 }
 
@@ -307,10 +362,249 @@ model JournalTeacherAuthor {
   userId                String?                   @map("user_id") @db.ObjectId
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
   verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
-  journal               JournalPaper              @relation("facultyJournalAuthors", fields: [journalId], references: [id], onDelete: Cascade)
-  user                  User?                     @relation("facultyJournalAuthors", fields: [userId], references: [id], onDelete: Cascade)
+  journal               JournalPaper              @relation("facultyJournalAuthors", fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                  User?                     @relation("facultyJournalAuthors", fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  nameSnapshot        String?
+  emailSnapshot       String?
+  normalizedEmail     String?
+  institutionSnapshot String?
+  departmentSnapshot  String?
+  designationSnapshot String?
+  role                JournalFacultyRole      @default(CO_PI)
+  linkState           JournalAuthorLinkState  @default(UNLINKED)
+  removedAt           DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  piVerifications     JournalPiVerification[]
+
+  @@index([journalId, role, removedAt])
+  @@index([journalId, normalizedEmail])
+  @@index([userId, journalId])
   @@map("journal_teacher_authors")
+}
+
+model JournalPiVerification {
+  id               String                   @id @default(auto()) @map("_id") @db.ObjectId
+  journalId        String                   @db.ObjectId
+  journal          JournalPaper             @relation("JournalPiHistory", fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentFor       JournalPaper[]           @relation("CurrentJournalPiVerification")
+  piMembershipId   String                   @db.ObjectId
+  piMembership     JournalTeacherAuthor     @relation(fields: [piMembershipId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignedPiId     String?                  @db.ObjectId
+  assignedPi       User?                    @relation("JournalAssignedPi", fields: [assignedPiId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  status           JournalPiStatus          @default(PENDING)
+  decidedById      String?                  @db.ObjectId
+  decidedBy        User?                    @relation("JournalPiDecisionActor", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decisionComment  String?
+  decidedAt        DateTime?
+  supersededAt     DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  editorialReviews JournalEditorialReview[]
+
+  @@index([journalId, createdAt])
+  @@index([assignedPiId, status, supersededAt, createdAt])
+  @@index([piMembershipId])
+  @@map("journal_pi_verifications")
+}
+
+model JournalEditorialReview {
+  id               String                 @id @default(auto()) @map("_id") @db.ObjectId
+  journalId        String                 @db.ObjectId
+  journal          JournalPaper           @relation("JournalEditorialHistory", fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentFor       JournalPaper[]         @relation("CurrentJournalEditorialReview")
+  piVerificationId String                 @db.ObjectId
+  piVerification   JournalPiVerification  @relation(fields: [piVerificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  contentRevision  Int
+  status           JournalEditorialStatus @default(PENDING)
+  reviewerId       String?                @db.ObjectId
+  reviewer         User?                  @relation("JournalEditorialActor", fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decisionComment  String?
+  decidedAt        DateTime?
+  supersededAt     DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  versions         JournalVersion[]
+
+  @@index([journalId, createdAt])
+  @@index([status, supersededAt, createdAt])
+  @@index([piVerificationId])
+  @@map("journal_editorial_reviews")
+}
+
+model JournalRequest {
+  id                     String                @id @default(auto()) @map("_id") @db.ObjectId
+  journalId              String                @db.ObjectId
+  journal                JournalPaper          @relation(fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  type                   JournalRequestType
+  upgradeTarget          JournalUpgradeTarget?
+  requesterId            String?               @db.ObjectId
+  requester              User?                 @relation("JournalRequester", fields: [requesterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  description            String
+  reason                 String
+  proposedChanges        Json?
+  baseContentRevision    Int
+  basePublishedVersionId String?               @db.ObjectId
+  basePublishedVersion   JournalVersion?       @relation("JournalRequestBaseVersion", fields: [basePublishedVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  status                 JournalRequestStatus  @default(PENDING)
+  reviewerId             String?               @db.ObjectId
+  reviewer               User?                 @relation("JournalRequestReviewer", fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decisionComment        String?
+  decidedAt              DateTime?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  versions               JournalVersion[]      @relation("JournalVersionSourceRequest")
+
+  @@index([journalId, type, upgradeTarget, status])
+  @@index([status, createdAt])
+  @@index([requesterId, createdAt])
+  @@index([basePublishedVersionId])
+  @@map("journal_requests")
+}
+
+model JournalVersion {
+  id                String                  @id @default(auto()) @map("_id") @db.ObjectId
+  journalId         String                  @db.ObjectId
+  journal           JournalPaper            @relation("JournalVersionHistory", fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  publishedFor      JournalPaper[]          @relation("PublishedJournalVersion")
+  number            Int
+  contentRevision   Int
+  snapshotFormat    Int                     @default(1)
+  snapshot          Json
+  source            JournalVersionSource
+  reason            String?
+  createdById       String?                 @db.ObjectId
+  createdBy         User?                   @relation("JournalVersionCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sourceRequestId   String?                 @db.ObjectId
+  sourceRequest     JournalRequest?         @relation("JournalVersionSourceRequest", fields: [sourceRequestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  baseForRequests   JournalRequest[]        @relation("JournalRequestBaseVersion")
+  editorialReviewId String?                 @db.ObjectId
+  editorialReview   JournalEditorialReview? @relation(fields: [editorialReviewId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  auditEvents       JournalAuditEvent[]
+  createdAt         DateTime                @default(now())
+
+  @@unique([journalId, number])
+  @@index([sourceRequestId])
+  @@index([editorialReviewId])
+  @@map("journal_versions")
+}
+
+type JournalAuditChange {
+  field       String
+  beforeValue String?
+  afterValue  String?
+}
+
+model JournalAuditEvent {
+  id        String               @id @default(auto()) @map("_id") @db.ObjectId
+  journalId String               @db.ObjectId
+  journal   JournalPaper         @relation(fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actorId   String?              @db.ObjectId
+  actor     User?                @relation("JournalAuditActor", fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actorRole UserRole?
+  action    JournalAuditAction
+  targetId  String?              @db.ObjectId
+  versionId String?              @db.ObjectId
+  version   JournalVersion?      @relation(fields: [versionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  comment   String?
+  changes   JournalAuditChange[]
+  createdAt DateTime             @default(now())
+
+  @@index([journalId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([versionId, action, createdAt])
+  @@map("journal_audit_events")
+}
+
+enum JournalStudentRole {
+  TEAM_LEAD
+  AUTHOR
+}
+
+enum JournalFacultyRole {
+  PI
+  CO_PI
+}
+
+enum JournalAuthorLinkState {
+  UNLINKED
+  LINKED
+  ACCOUNT_REMOVED
+}
+
+enum JournalPiStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum JournalEditorialStatus {
+  PENDING
+  UNDER_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum JournalPublicationState {
+  UNPUBLISHED
+  PUBLISHED
+}
+
+enum JournalMigrationState {
+  PENDING_BACKFILL
+  NEEDS_REMEDIATION
+  READY
+}
+
+enum JournalRequestType {
+  UPDATE
+  UPGRADE
+  PUBLISH
+  UNPUBLISH
+}
+
+enum JournalUpgradeTarget {
+  PAPER_PUBLICATION
+  JOURNAL_METADATA
+  PAPER_AND_METADATA
+}
+
+enum JournalRequestStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum JournalVersionSource {
+  INITIAL_PUBLICATION
+  EDITOR_DIRECT_EDIT
+  AUTHOR_REQUEST
+  METADATA_UPGRADE
+  RESTORED_VERSION
+  REPUBLICATION
+  LEGACY_PUBLIC_IMPORT
+}
+
+enum JournalAuditAction {
+  CREATED
+  SUBMITTED
+  EDITED
+  AUTHOR_REASSIGNED
+  AUTHOR_LINKED
+  AUTHOR_UNLINKED
+  PI_VERIFICATION
+  EDITORIAL_REVIEW
+  REQUEST_CHANGED
+  VERSION_CREATED
+  PUBLISHED
+  UNPUBLISHED
+  SOFT_DELETED
+  RESTORED
+  LEGACY_MIGRATED
 }
 
 model Patent {

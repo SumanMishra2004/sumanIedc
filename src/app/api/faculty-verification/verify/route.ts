@@ -56,6 +56,10 @@ export async function GET(req: NextRequest) {
       )
     }
 
+    if (request.researchType === 'JOURNAL') {
+      return NextResponse.json({ error: 'Use the authenticated journal workflow', code: 'JOURNAL_WORKFLOW_REQUIRED' }, { status: 409 })
+    }
+
     if (request.tokenUsed) {
       return NextResponse.json(
         {
@@ -128,6 +132,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid token', code: 'TOKEN_NOT_FOUND' }, { status: 404 })
     }
 
+    if (request.researchType === 'JOURNAL') {
+      return NextResponse.json({ error: 'Use the authenticated journal workflow', code: 'JOURNAL_WORKFLOW_REQUIRED' }, { status: 409 })
+    }
+
     if (request.tokenUsed) {
       return NextResponse.json(
         { error: 'Token already used', code: 'TOKEN_ALREADY_USED', status: request.status },
@@ -181,9 +189,6 @@ export async function POST(req: NextRequest) {
       })
 
       switch (request.researchType) {
-        case 'JOURNAL':
-          await tx.journalTeacherAuthor.updateMany({ where: { journalId: request.researchId, verificationRequestId: request.id }, data: teacherUpdate })
-          break
         case 'BOOK_CHAPTER':
           await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: request.researchId, verificationRequestId: request.id }, data: teacherUpdate })
           break

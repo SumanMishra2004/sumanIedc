@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { HomePageData } from "@/types/content";
 
 // ─── Hardcoded hero values ─────────────────────────────────────────────────────
@@ -23,15 +24,6 @@ const FALLBACK: HomePageData = {
   aboutCtaLabel: "Explore More",
 };
 
-const HIGHLIGHTS = [
-  { icon: "🏆", text: "Best Innovation Lab — 2024" },
-  { icon: "🌐", text: "100+ Global Partners" },
-  { icon: "📄", text: "500+ Research Publications" },
-  { icon: "🚀", text: "Pioneering since 1999" },
-  { icon: "🎓", text: "300+ PhD Graduates" },
-  { icon: "💡", text: "$10M+ Research Grants" },
-];
-
 interface HeroSectionProps {
   data?: HomePageData | null;
 }
@@ -39,66 +31,39 @@ interface HeroSectionProps {
 export default function HeroSection({ data }: HeroSectionProps) {
   const d = data ?? FALLBACK;
 
-  const bgUrl = d.heroBackground ?? "";
-
-  const [, ...deptRest] = HERO_DEPARTMENT.split(" of ");
-  const deptSuffix = deptRest.join(" of ");
+  const bgUrl = d.heroBackground;
 
   return (
     <div
-      className="relative w-full select-none overflow-x-clip bg-center bg-cover bg-no-repeat bg-background font-sans transition-colors duration-300"
-      style={{ backgroundImage: `url('${bgUrl}')` }}
+      className="relative isolate flex w-full flex-1 overflow-x-clip bg-background bg-cover bg-center bg-no-repeat font-sans transition-colors duration-300 lg:bg-right"
+      style={bgUrl ? { backgroundImage: `url('${bgUrl}')` } : undefined}
     >
-      {/* ── Overlays ── */}
-      <div className="absolute inset-0 z-[1] pointer-events-none bg-[linear-gradient(to_right,var(--background)_0%,oklch(from_var(--background)_l_c_h/0.95)_20%,oklch(from_var(--background)_l_c_h/0.65)_40%,oklch(from_var(--background)_l_c_h/0.1)_80%)]" />
-      <div className="absolute inset-0 z-[1] pointer-events-none bg-[linear-gradient(to_top,var(--background)_0%,oklch(from_var(--background)_l_c_h/0.45)_20%,oklch(from_var(--background)_l_c_h/0.15)_40%,transparent_80%)]" />
-      <div className="absolute inset-0 z-[2] pointer-events-none bg-[linear-gradient(to_bottom,var(--background)_0%,oklch(from_var(--background)_l_c_h/0.6)_8%,transparent_30%)]" />
+      {bgUrl && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-background/80 lg:bg-transparent lg:bg-linear-to-r lg:from-background lg:via-background/90 lg:to-background/10" />
+      )}
 
-      {/* ── MAIN CONTENT ── */}
-      <div className="relative z-10 flex flex-row w-full">
-
-        {/* ── LEFT / CENTER ── */}
-        <div className="flex-1 flex flex-col px-[4vw] pt-2 min-w-0 gap-0">
-
-         
-          {/* ── PRIMARY HEADING ── */}
-          <h1 className="font-['Bebas_Neue'] font-normal leading-[0.92] tracking-[0.01em] text-foreground mb-5 text-[clamp(2.4rem,8vw,7.5rem)]">
-            {HERO_HEADING_LINE1}
-            <br />
-            {HERO_HEADING_LINE2}
-            <br />
-            <span className="text-primary">{HERO_HEADING_LINE3}</span>
+      <div className="flex w-full items-stretch">
+        <div className="flex w-full min-w-0 flex-col items-center justify-center gap-[clamp(0.75rem,1.7svh,1.125rem)] px-4 py-[clamp(1.5rem,4svh,3rem)] text-center sm:px-8 md:w-[min(84%,48rem)] md:items-start md:gap-[clamp(0.625rem,1.6svh,1.25rem)] md:px-[4.5vw] md:py-[clamp(1.25rem,3svh,2.75rem)] md:text-left lg:w-[min(66%,74rem)] lg:px-[4vw] 3xl:w-[min(62%,85rem)] 3xl:gap-[clamp(0.875rem,1.8svh,1.5rem)] 3xl:px-[clamp(4rem,4.5vw,8rem)]">
+          <h1 className="max-w-full font-(family-name:--font-bebas-neue) text-[clamp(2rem,10.5vw,4rem)] leading-[0.92] font-normal tracking-[0.01em] text-foreground md:text-[clamp(3.25rem,min(7.4vw,12svh),4.75rem)] lg:text-[clamp(3.75rem,min(6.1vw,13svh),7.5rem)]">
+            <span className="block">{HERO_HEADING_LINE1}</span>{" "}
+            <span className="block">{HERO_HEADING_LINE2}</span>{" "}
+            <span className="block text-primary">{HERO_HEADING_LINE3}</span>
           </h1>
 
           {/* Acronym + line */}
-          <div className="flex items-center gap-3.5 mb-5">
+          <div className="flex w-full items-center justify-center gap-3.5 md:justify-start">
             <span className="font-mono text-sm sm:text-lg md:text-xl lg:text-2xl font-bold text-background bg-primary px-4 py-1 tracking-[0.22em] rounded">
               I.E.D.C
             </span>
-            <div className="h-px flex-1 max-w-[160px] bg-gradient-to-r from-primary to-transparent" />
+            <div aria-hidden="true" className="hidden h-px max-w-40 flex-1 bg-gradient-to-r from-primary to-transparent md:block" />
           </div>
 
           {/* Department */}
-          <h2 className="font-['Bebas_Neue'] text-lg sm:text-2xl md:text-3xl lg:text-4xl font-normal leading-none tracking-[0.015em] text-foreground/75 mb-5">
-            {deptSuffix ? (
-              <>
-                <span className="hidden md:inline">Department of </span>
-                {deptSuffix}
-              </>
-            ) : (
-              HERO_DEPARTMENT
-            )}
+          <h2 className="font-[family-name:var(--font-bebas-neue)] text-[clamp(1.125rem,min(3.4vw,4.8svh),2.25rem)] leading-none font-normal tracking-[0.015em] text-foreground/75">
+            
+            {HERO_DEPARTMENT}
           </h2>
-
-          {/* Mission blurb */}
-          {d.heroMissionBlurb && (
-            <p className="text-sm sm:text-base text-foreground/55 leading-relaxed max-w-xl mb-6 font-['syne']">
-              {d.heroMissionBlurb}
-            </p>
-          )}
-
-          {/* Specialisations */}
-          <div className="flex flex-wrap gap-2 mb-7">
+      <div className="flex flex-wrap justify-center gap-2 md:justify-start">
             {HERO_SPECIALISATIONS.map((s) => (
               <span
                 key={s}
@@ -108,29 +73,33 @@ export default function HeroSection({ data }: HeroSectionProps) {
               </span>
             ))}
           </div>
+          {/* Mission blurb */}
+          {d.heroMissionBlurb && (
+            <p className="max-w-[38ch] text-pretty font-[family-name:var(--font-syne)] text-sm leading-relaxed text-foreground/60 sm:text-base md:max-w-[55ch]">
+              {d.heroMissionBlurb}
+            </p>
+          )}
+
+          {/* Specialisations */}
+          
 
           {/* CTA buttons */}
-          <div className="flex gap-3 flex-wrap mb-10">
-            <button className="px-7 py-2.5 rounded text-[11px] font-bold tracking-[0.08em] text-background bg-gradient-to-br from-primary to-[#a8d62a] shadow-lg shadow-primary/30 uppercase cursor-pointer hover:opacity-90 transition-all">
+          <div className="flex w-full flex-wrap justify-center gap-2.5 md:justify-start md:gap-3">
+            <Link href="/#programs" className="inline-flex min-h-11 min-w-36 items-center justify-center rounded bg-primary px-3.5 text-center text-[11px] font-bold tracking-[0.08em] text-primary-foreground uppercase transition-colors hover:bg-primary/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:px-6">
               {HERO_PRIMARY_CTA}
-            </button>
-            <button className="px-7 py-2.5 rounded text-[11px] font-bold tracking-[0.08em] text-primary border border-primary/45 bg-transparent uppercase cursor-pointer hover:bg-primary/8 transition-all">
+            </Link>
+            <Link href="/team" className="inline-flex min-h-11 min-w-36 items-center justify-center rounded border border-primary/45 px-3.5 text-center text-[11px] font-bold tracking-[0.08em] text-primary uppercase transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:px-6">
               {HERO_SECONDARY_CTA}
-            </button>
+            </Link>
           </div>
-
-    
         </div>
 
-        {/* ── RIGHT — Vertical tagline strip ── */}
-        <div className="hidden md:flex w-14 shrink-0 flex-col items-center justify-center border-l border-primary/20 py-10 gap-8 relative self-stretch">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-px h-full bg-gradient-to-b from-transparent via-primary/20 to-transparent pointer-events-none" />
+        <div aria-hidden="true" className="ml-auto hidden w-14 shrink-0 items-center justify-center border-l border-primary/20 py-4 lg:flex">
           <div className="[writing-mode:vertical-rl] [text-orientation:mixed] rotate-180 font-mono text-[11px] tracking-[0.35em] uppercase text-primary/80 select-none font-extrabold">
             {d.heroTagline}
           </div>
         </div>
       </div>
-
-      </div>
+    </div>
   );
 }

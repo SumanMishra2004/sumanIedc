@@ -80,12 +80,16 @@ interface MultiSelectUsersProps {
   isStudent: boolean
   value: User[]
   onChange: (users: User[]) => void
+  searchUsers?: (term: string, signal: AbortSignal) => Promise<User[]>
+  canRemove?: (user: User) => boolean
 }
 
 export function MultiSelectUsers({
   isStudent,
   value,
   onChange,
+  searchUsers,
+  canRemove = () => true,
 }: MultiSelectUsersProps) {
   const [open, setOpen] = React.useState(false)
   // allFaculty holds the FULL unfiltered list read from the cookie so that
@@ -94,6 +98,7 @@ export function MultiSelectUsers({
   const [users, setUsers] = React.useState<User[]>([])
   const [loading, setLoading] = React.useState(false)
   const [search, setSearch] = React.useState("")
+  const [searchError, setSearchError] = React.useState("")
   const debouncedSearch = useDebounce(search, 300)
 
   // Pagination state — only used for the student list (API-backed)
@@ -120,7 +125,7 @@ export function MultiSelectUsers({
 
   // When the search term changes, filter the cached faculty list locally.
   React.useEffect(() => {
-    if (isStudent) return
+    if (isStudent || searchUsers) return
     const term = debouncedSearch.trim().toLowerCase()
     if (!term) {
       setUsers(allFaculty)
@@ -133,7 +138,7 @@ export function MultiSelectUsers({
         )
       )
     }
-  }, [debouncedSearch, allFaculty, isStudent])
+  }, [debouncedSearch, allFaculty, isStudent, searchUsers])
 
   /* -------------------------------------------
      STUDENT path — API with sessionStorage cache
@@ -195,7 +200,7 @@ export function MultiSelectUsers({
      Load on popover open
   ------------------------------------------- */
   React.useEffect(() => {
-    if (!open) return
+    if (!open || searchUsers) return
     if (isStudent) {
       setPage(1)
       fetchStudents(1, debouncedSearch, false)
@@ -207,10 +212,26 @@ export function MultiSelectUsers({
 
   // Student search: re-fetch from API when search term changes
   React.useEffect(() => {
-    if (!open || !isStudent) return
+    if (!open || !isStudent || searchUsers) return
     setPage(1)
     fetchStudents(1, debouncedSearch, false)
-  }, [debouncedSearch, open, isStudent, fetchStudents])
+  }, [debouncedSearch, open, isStudent, fetchStudents, searchUsers])
+
+  React.useEffect(() => {
+    if (!open || !searchUsers) return
+    const term = debouncedSearch.trim()
+    const controller = new AbortController()
+    setUsers([])
+    setLoading(term.length >= 3)
+    setSearchError("")
+    if (term.length >= 3) {
+      void searchUsers(term, controller.signal)
+        .then(results => { if (!controller.signal.aborted) setUsers(results) })
+        .catch(() => { if (!controller.signal.aborted) setSearchError("Could not load accounts. Search again to retry.") })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    }
+    return () => controller.abort()
+  }, [debouncedSearch, open, searchUsers])
 
   /* -------------------------------------------
      Load more — students only
@@ -224,7 +245,7 @@ export function MultiSelectUsers({
   const toggleUser = (user: User) => {
     const exists = value.some((u) => u.id === user.id)
     if (exists) {
-      onChange(value.filter((u) => u.id !== user.id))
+      if (canRemove(user)) onChange(value.filter((u) => u.id !== user.id))
     } else {
       onChange([...value, user])
     }
@@ -239,6 +260,7 @@ export function MultiSelectUsers({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button 
+            type="button"
             variant="outline" 
             className="w-full justify-between h-12"
             role="combobox"
@@ -254,10 +276,11 @@ export function MultiSelectUsers({
           </Button>
         </PopoverTrigger>
 
-        <PopoverContent className="w-100 p-0" align="start">
+        <PopoverContent className="w-100 max-w-[calc(100vw-2rem)] p-0" align="start">
           <Command shouldFilter={false}>
             <CommandInput
               placeholder={`Search ${isStudent ? 'students' : 'faculty'} by name or email...`}
+              maxLength={searchUsers ? 100 : undefined}
               onValueChange={setSearch}
               value={search}
             />
@@ -269,7 +292,7 @@ export function MultiSelectUsers({
                     <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                   </div>
                 ) : (
-                  "No users found"
+                  searchError || (searchUsers && debouncedSearch.trim().length < 3 ? "Enter at least 3 characters to search" : "No users found")
                 )}
               </CommandEmpty>
 
@@ -281,6 +304,7 @@ export function MultiSelectUsers({
                       <CommandItem
                         key={user.id}
                         value={user.id}
+                        disabled={selected && !canRemove(user)}
                         onSelect={() => toggleUser(user)}
                         className="cursor-pointer"
                       >
@@ -313,7 +337,7 @@ export function MultiSelectUsers({
                   })}
                   
                   {/* Load More — students only (faculty list is fully cached) */}
-                  {isStudent && hasMore && (
+                  {!searchUsers && isStudent && hasMore && (
                     <div className="p-2 border-t">
                       <Button
                         variant="ghost"
@@ -358,13 +382,14 @@ export function MultiSelectUsers({
 
               <span className="text-xs font-medium">{user.name}</span>
 
-              <button
+              {canRemove(user) && <button
                 type="button"
+                aria-label={`Remove ${user.name}`}
                 onClick={() => removeUser(user.id)}
                 className="hover:bg-destructive/20 rounded-full p-0.5 transition-colors"
               >
                 <X className="h-3 w-3" />
-              </button>
+              </button>}
             </Badge>
           ))}
         </div>

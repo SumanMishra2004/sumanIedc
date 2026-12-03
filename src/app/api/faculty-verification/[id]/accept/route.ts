@@ -55,6 +55,10 @@ export async function PATCH(
       return NextResponse.json({ error: 'Verification request not found' }, { status: 404 })
     }
 
+    if (request.researchType === 'JOURNAL') {
+      return NextResponse.json({ error: 'Use the authenticated journal workflow', code: 'JOURNAL_WORKFLOW_REQUIRED' }, { status: 409 })
+    }
+
     // ── Idempotency guard — prevent double-accept ──────────────────────────
     if (request.status !== FacultyVerificationStatus.PENDING) {
       return NextResponse.json(
@@ -137,9 +141,6 @@ async function updateTeacherAuthorStatus(
     ...(status === 'ACCEPTED' && linkedFacultyId ? { userId: linkedFacultyId } : {}),
   }
   switch (researchType) {
-    case 'JOURNAL':
-      await tx.journalTeacherAuthor.updateMany({ where: { journalId: researchId, verificationRequestId: requestId }, data })
-      break
     case 'BOOK_CHAPTER':
       await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: researchId, verificationRequestId: requestId }, data })
       break

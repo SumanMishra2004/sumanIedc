@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import AboutUs from "@/components/home/AboutUs";
 import HeroSection from "@/components/home/HeroSection";
-import Navbar from "@/components/home/Navbar";
 import VelocityMarquee from "@/components/home/ScrollMarquee";
 import LoadingScreen from "@/components/home/LoadingScreen";
 import LabCarousel from "./ViewImages";
@@ -97,8 +96,10 @@ export default function HomeClient({ homePageData, milestones, gallerySlides, co
         }}
       >
         <div className="flex flex-col w-full bg-background text-foreground transition-colors duration-300">
-          <HeroSection data={homePageData} />
-          <StatsStrip data={homePageData?.stats} />
+          <div className="content-below-navbar flex flex-col">
+            <HeroSection data={homePageData} />
+            <StatsStrip data={homePageData?.stats} />
+          </div>
           <AboutUs data={homePageData} />
           <VelocityMarquee subtitle={homePageData?.marqueeSubtitle} title={homePageData?.marqueeTitle} stats={homePageData?.marqueeStats} />
           <Achievements />

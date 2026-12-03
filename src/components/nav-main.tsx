@@ -1,6 +1,6 @@
 "use client"
 
-import { ChevronRight, type LucideIcon } from "lucide-react"
+import { ChevronRight } from "lucide-react"
 import {
   Collapsible,
   CollapsibleContent,
@@ -17,8 +17,6 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar"
 import Link from "next/link"
-import { IconProps, type Icon } from "@tabler/icons-react"
-import { IconType } from "react-icons"
 import { usePathname } from "next/navigation"
 import type { SidebarNavItem } from "@/lib/auth/sidebar-config"
 
@@ -56,7 +54,7 @@ export function NavMain({
                     group h-9 rounded-lg px-3 text-[13.5px] font-medium transition-all
                     hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
                     ${isActive
-                      ? "bg-[#c9f53b]/75 text-[#171a0d]"
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
                       : "text-sidebar-foreground/70"
                     }
                   `}
@@ -65,13 +63,13 @@ export function NavMain({
                     {item.icon && (
                       <item.icon
                         className={`size-4 shrink-0 transition-colors ${
-                          isActive ? "text-[#c9f53b]" : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground"
+                          isActive ? "text-sidebar-primary" : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground"
                         }`}
                       />
                     )}
                     <span>{item.title}</span>
                     {isActive && (
-                      <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#c9f53b]" />
+                      <span className="ml-auto h-1.5 w-1.5 rounded-full bg-sidebar-primary" />
                     )}
                   </Link>
                 </SidebarMenuButton>
@@ -131,7 +129,7 @@ export function NavMain({
                                before:absolute before:left-0 before:top-1/2 before:h-px before:w-3 before:-translate-y-1/2 before:bg-sidebar-border/40
                                hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
                                ${isSubActive
-                                 ? "font-medium dark:text-[#bcf308] text-[#0f1202] before:bg-[#c9f53b]/50"
+                                 ? "font-medium text-sidebar-primary before:bg-sidebar-primary/60"
                                  : "text-sidebar-foreground/55"
                                }
                             `}

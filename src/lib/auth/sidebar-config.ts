@@ -298,6 +298,7 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
         title: 'Journals',
         url: '/dashboard/journal',
         permission: 'research:view',
+        roles: ['STUDENT', 'FACULTY', 'EDITOR', 'SUPERADMIN'],
       },
       {
         title: 'Conferences',
@@ -373,6 +374,11 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
     showCount: true,
     items: [
       {
+        title: 'Journal PI Queue',
+        url: '/dashboard/journal?view=piQueue',
+        roles: ['FACULTY'],
+      },
+      {
         title: 'Co-Author Requests',
         url: '/dashboard/faculty/verification-requests',
         permission: 'faculty-verification:view',
@@ -423,11 +429,6 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
         title: 'Users',
         url: '/dashboard/admin/users',
         permission: 'user:view',
-      },
-      {
-        title: 'Research',
-        url: '/dashboard/admin/journals',
-        permission: 'research:manage',
       },
       {
         title: 'Grants',

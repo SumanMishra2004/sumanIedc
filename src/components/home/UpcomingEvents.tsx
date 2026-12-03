@@ -102,8 +102,9 @@ export default function UpcomingEvents() {
   // If there are no upcoming events, we don't render a blank space but show a beautifully styled empty state
   return (
     <section
+      id="programs"
       ref={sectionRef}
-      className="relative overflow-hidden px-[6vw] py-16 md:py-24 lg:py-32 font-['Syne'] bg-background text-foreground transition-colors duration-300"
+      className="relative scroll-mt-[var(--navbar-height)] overflow-hidden px-[6vw] py-16 md:py-24 lg:py-32 font-['Syne'] bg-background text-foreground transition-colors duration-300"
     >
       {/* Background Blobs */}
       <div
