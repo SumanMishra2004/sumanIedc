@@ -58,16 +58,18 @@ export async function POST(req: NextRequest) {
     }
 
     // Validate registration cost
-    if (registrationCost !== undefined && registrationCost !== null && parseFloat(registrationCost) < 0) {
+    if (!/^https?:\/\//i.test(registrationLink) || !/^[+()0-9 .-]{6,25}$/.test(contactPhone)) return NextResponse.json({ error: "Invalid registration link or phone" }, {status:400})
+    if (registrationCost != null && (!Number.isFinite(Number(registrationCost)) || Number(registrationCost) < 0)) {
       return NextResponse.json({ error: 'registrationCost cannot be negative' }, { status: 400 })
     }
 
     // New events always start as DRAFT — client cannot override
-    const event = await prisma.event.create({
+    const event = await prisma.$transaction(async tx=>{
+      const created = await tx.event.create({
       data: {
         name,
         posterUrl:        posterUrl        ?? null,
-        registrationCost: registrationCost != null ? parseFloat(registrationCost) : null,
+        registrationCost: registrationCost != null ? Number(registrationCost) : null,
         description,
         registrationLink,
         contactName,
@@ -77,15 +79,9 @@ export async function POST(req: NextRequest) {
       },
     })
 
-    await writeAuditLog({
-      ...fromSession(session as { user: { id: string; email: string; role: string } }),
-      action:       AuditActions.EVENT_CREATED,
-      resourceType: 'Event',
-      resourceId:   event.id,
-      newValue:     { name, eventStatus: EventStatus.DRAFT },
-      ipAddress:    ip,
+      await tx.auditLog.create({data:{actorId:session.user.id,actorRole:session.user.role,actorEmail:session.user.email,action:"EVENT_CREATED",resourceType:"Event",resourceId:created.id,newValue:{eventStatus:created.eventStatus},ipAddress:ip}})
+      return created
     })
-
     return NextResponse.json({ event }, { status: 201 })
   } catch (error) {
     console.error('[Events POST]', error)

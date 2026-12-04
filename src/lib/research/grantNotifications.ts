@@ -271,7 +271,7 @@ export async function notifyBillUploaded(grantId: string, billId: string) {
     const billAmountStr = `INR ${bill.amount ? bill.amount.toLocaleString("en-IN") : "0"}`;
 
     const piCoPiEntries = bill.grantIn.facultyAuthors.filter(
-      (fa) => fa.role === GrantInRole.FACULTY_PI || fa.role === GrantInRole.FACULTY_COPI
+      (fa) => fa.role === GrantInRole.FACULTY_PI && fa.verificationStatus === 'ACCEPTED'
     );
 
     for (const entry of piCoPiEntries) {
@@ -283,7 +283,7 @@ export async function notifyBillUploaded(grantId: string, billId: string) {
         title: "New Expense Bill Pending Review",
         message: `A new bill for ${billAmountStr} uploaded by ${uploaderName} is pending your review.`,
         type: "BILL_PENDING_REVIEW",
-        link: `/dashboard/grant/${grantId}`,
+        link: `/dashboard/grant/${grantId}/expenditure`,
         emailParams: {
           badgeText: "Bill Review",
           badgeType: "warning",

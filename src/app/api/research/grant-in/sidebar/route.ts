@@ -1,3 +1,4 @@
+import { grantScope } from '@/lib/research/grant-access'
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { UserRole } from "@prisma/client";
@@ -6,6 +7,7 @@ import { NextResponse } from "next/server";
 export async function GET() {
   try {
     const session = await auth();
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user?.id) {
       return NextResponse.json({ grants: [] });
@@ -14,16 +16,7 @@ export async function GET() {
     const userId = session.user.id;
     const userRole = session.user.role;
 
-    const whereClause: Record<string, unknown> = {};
-
-    if (userRole === UserRole.FACULTY) {
-      whereClause.facultyAuthors = { some: { userId } };
-    } else if (userRole === UserRole.STUDENT) {
-      whereClause.studentAuthors = { some: { userId } };
-    } else if (userRole === UserRole.ADMIN) {
-      whereClause.hideFromAdmin = false;
-    }
-
+    const whereClause = grantScope(userId, userRole, true);
     const grants = await prisma.grantIn.findMany({
       where: whereClause,
       select: {

@@ -64,12 +64,14 @@ export const getCertificateById = async (
 }
 
 export const createCertificate = async (
-  data: CreateCertificateInput
+  data: CreateCertificateInput, file?:File|null
 ): Promise<ApiResponse<Certificate>> => {
   try {
+    const form=new FormData()
+    if(file){ form.set("data",JSON.stringify(data));form.set("file",file) }
     const response = await axios.post<Certificate>(
       API_BASE_URL,
-      data
+      file ? form : data
     )
     return { data: response.data }
   } catch (error) {
@@ -79,12 +81,14 @@ export const createCertificate = async (
 
 export const updateCertificate = async (
   id: string,
-  data: UpdateCertificateInput
+  data: UpdateCertificateInput, file?:File|null
 ): Promise<ApiResponse<Certificate>> => {
   try {
+    const form=new FormData()
+    if(file){ form.set("data",JSON.stringify(data));form.set("file",file) }
     const response = await axios.patch<Certificate>(
       `${API_BASE_URL}/${id}`,
-      data
+      file ? form : data
     )
     return { data: response.data }
   } catch (error) {
@@ -105,9 +109,9 @@ export const deleteCertificate = async (
   }
 }
 
-export const getCertificateStats = async (): Promise<ApiResponse<CertificateStatsResponse>> => {
+export const getCertificateStats = async (query=""): Promise<ApiResponse<CertificateStatsResponse>> => {
     try {
-        const response = await axios.get<CertificateStatsResponse>(`${API_BASE_URL}/stats`);
+        const response = await axios.get<CertificateStatsResponse>(`${API_BASE_URL}/stats?${query}`);
         return { data: response.data };
     } catch (error) {
         return handleApiError(error);

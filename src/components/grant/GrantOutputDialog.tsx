@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import axios from "axios"
 import { Loader2, Link2, Trash2 } from "lucide-react"
 import { toast } from "sonner"
@@ -231,7 +232,11 @@ export function GrantOutputDialog({
                         {PUBLICATION_TYPE_LABELS[mapping.publicationType]}
                       </Badge>
                       <span className="text-sm flex-1 truncate">
-                        {getLinkedLabel(mapping)}
+                        {mapping.publicationType === PublicationType.BOOKCHAPTER && mapping.bookChapterId ? (
+                          <Link className="underline underline-offset-4" href={`/dashboard/book-chapters?paper=${mapping.bookChapterId}`}>
+                            {getLinkedLabel(mapping)}
+                          </Link>
+                        ) : getLinkedLabel(mapping)}
                       </span>
                       {canRemove && (
                         <Button

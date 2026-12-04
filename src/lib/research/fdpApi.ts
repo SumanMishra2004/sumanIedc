@@ -105,9 +105,9 @@ export const deleteFDP = async (
   }
 }
 
-export const getFDPStats = async (): Promise<ApiResponse<FDPStatsResponse>> => {
+export const getFDPStats = async (query=""): Promise<ApiResponse<FDPStatsResponse>> => {
     try {
-        const response = await axios.get<FDPStatsResponse>(`${API_BASE_URL}/stats`);
+        const response = await axios.get<FDPStatsResponse>(`${API_BASE_URL}/stats?${query}`);
         return { data: response.data };
     } catch (error) {
         return handleApiError(error);

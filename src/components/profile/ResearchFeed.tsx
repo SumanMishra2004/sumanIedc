@@ -141,7 +141,7 @@ function normalise(research: ResearchData): NormalisedItem[] {
       id: b.id, title: b.title, subtitle: b.publisher,
       abstract: b.abstract, keywords: b.keywords ?? [],
       status: b.bookChapterStatus, date: b.publicationDate ?? b.createdAt,
-      doi: b.doi, documentUrl: b.documentUrl, imageUrl: b.imageUrl,
+      doi: b.doi, link: b.isPublic ? `/research/book-chapters/${b.id}` : undefined, documentUrl: b.documentUrl, imageUrl: b.imageUrl,
       isPublic: b.isPublic, studentAuthors: b.studentAuthors, facultyAuthors: b.facultyAuthors,
       extras: { "ISBN/ISSN": b.isbnIssn },
     })

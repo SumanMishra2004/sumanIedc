@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { GrantTable } from "@/components/grant/GrantTable";
+import { GrantHistory } from "@/components/grant/GrantHistory";
 import { GrantAddDialog } from "@/components/grant/GrantAddDialog";
 import { StatusRadarChart } from "@/components/charts/grant-in-charts/Pie";
 import { FinancialsCard } from "@/components/charts/grant-in-charts/FinancialsCard";
@@ -90,19 +91,19 @@ export default function GrantPage() {
   React.useEffect(() => {
     if (status === "authenticated") {
       loadGrants();
-      loadStats();
+      if (session?.user.role !== "EDITOR") loadStats();
     }
-  }, [status, loadGrants, loadStats]);
+  }, [status, session?.user.role, loadGrants, loadStats]);
 
   const handleDelete = async (grant: GrantIn) => {
-    if (!confirm("Delete this grant? This cannot be undone.")) return;
+    const reason = window.prompt("Reason for archiving this grant")?.trim(); if (!reason) return;
     try {
-      const result = await deleteGrantIn(grant.id);
+      const result = await deleteGrantIn(grant.id, reason);
       if (result.error) toast.error(result.error);
       else {
-        toast.success("Grant deleted successfully");
+        toast.success("Grant archived");
         loadGrants(filters);
-        loadStats();
+        if (session?.user.role !== "EDITOR") loadStats();
       }
     } catch {
       toast.error("An error occurred while deleting");
@@ -111,12 +112,13 @@ export default function GrantPage() {
 
   const handleBulkDelete = async (ids: string[]) => {
     try {
-      const result = await bulkDeleteGrantIns(ids);
+      const reason = window.prompt("Reason for archiving the selected grants")?.trim(); if (!reason) return;
+      const result = await bulkDeleteGrantIns(ids, reason);
       if (result.error) toast.error(result.error);
       else {
-        toast.success(`${ids.length} grants deleted successfully`);
+        toast.success(`${ids.length} grants archived`);
         loadGrants(filters);
-        loadStats();
+        if (session?.user.role !== "EDITOR") loadStats();
       }
     } catch {
       toast.error("Failed to delete selected grants");
@@ -141,8 +143,10 @@ export default function GrantPage() {
   }
 
   const userRole = session.user.role as UserRole;
-  const canCreate = userRole === "ADMIN" || userRole === "FACULTY";
+  const institutionalView = userRole === "ADMIN" || userRole === "SUPERADMIN";
+  const canCreate = userRole === "ADMIN" || userRole === "SUPERADMIN" || userRole === "FACULTY";
 
+  if (userRole === "EDITOR") return <main className="p-6">Grant Management is unavailable for this role.</main>;
   const myGrants = grants.filter(
     (g) =>
       g.facultyAuthors.some((a) => a.userId === session.user.id) ||
@@ -181,7 +185,7 @@ export default function GrantPage() {
               Research Grants
             </h1>
             <p className="text-muted-foreground text-sm max-w-2xl leading-relaxed">
-              {userRole === "ADMIN"
+              {institutionalView
                 ? "Overview of all research grants across the institution."
                 : userRole === "FACULTY"
                   ? "Grants you are a member of as PI, Co-PI, or faculty."
@@ -193,7 +197,7 @@ export default function GrantPage() {
       </div>
 
       {/* ── Context bar ── */}
-      {userRole !== "ADMIN" && (
+      {!institutionalView && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground bg-muted/30 py-2 px-4 rounded-xl border border-border/40 w-fit">
           <Badge variant="secondary" className="capitalize text-[10px] font-semibold py-0">
             {userRole.toLowerCase()}
@@ -299,6 +303,15 @@ export default function GrantPage() {
 
       {/* ── Table ── */}
       <div className="rounded-2xl border border-border/45 bg-card/50 backdrop-blur-sm shadow-sm overflow-hidden p-1">
+        {userRole === "SUPERADMIN" && <GrantHistory onRestore={() => { loadGrants(filters); loadStats() }} />}
+        <a className="inline-block p-4 font-medium underline" href="/dashboard/grant/expenditure">Expenditure review queue</a>
+        {stats && <section className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Bill status totals">
+          {(["PENDING","ACCEPTED","REJECTED","PAID"] as const).map(status => {
+            const row = stats.billCounts?.find(item => item.status === status)
+            return <div key={status}><h3 className="text-sm font-medium">{status === "ACCEPTED" ? "Accepted, awaiting payment" : status.toLowerCase() + " bills"}</h3>
+              <p>{row?.count ?? 0} · {fmt(row?.amount ?? 0)}</p></div>
+          })}
+        </section>}
         {loading ? (
           <div className="p-6 space-y-3">
             <Skeleton className="h-9 w-full" />
@@ -313,7 +326,7 @@ export default function GrantPage() {
             onBulkDelete={handleBulkDelete}
             onRefresh={() => {
               loadGrants(filters);
-              loadStats();
+              if (session?.user.role !== "EDITOR") loadStats();
             }}
             filters={filters}
             onFiltersChange={handleFiltersChange}

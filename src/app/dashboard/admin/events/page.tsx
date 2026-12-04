@@ -24,6 +24,7 @@ import {
   DollarSign
 } from "lucide-react"
 
+import { AlertDialog,AlertDialogContent,AlertDialogHeader,AlertDialogTitle,AlertDialogDescription,AlertDialogFooter,AlertDialogCancel } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -69,6 +70,8 @@ interface Event {
   contactName: string
   contactPhone: string
   eventDate: string
+  eventStatus: string
+  updatedAt: string
   createdAt: string
 }
 
@@ -86,6 +89,7 @@ export default function AdminEventsPage() {
   // Modal control
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
   const [isEditOpen, setIsEditOpen] = React.useState(false)
+  const [preview,setPreview]=React.useState<Event|null>(null)
   const [selectedEvent, setSelectedEvent] = React.useState<Event | null>(null)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
@@ -165,7 +169,7 @@ export default function AdminEventsPage() {
           registrationCost: registrationCost ? parseFloat(registrationCost) : null,
           contactName,
           contactPhone,
-          eventDate,
+          eventDate:new Date(eventDate).toISOString(),
           posterUrl: posterUrl || null,
         }),
       })
@@ -233,7 +237,8 @@ export default function AdminEventsPage() {
           registrationCost: editRegistrationCost ? parseFloat(editRegistrationCost) : null,
           contactName: editContactName,
           contactPhone: editContactPhone,
-          eventDate: editEventDate,
+          eventDate: new Date(editEventDate).toISOString(),
+          expectedUpdatedAt:selectedEvent?.updatedAt,
           posterUrl,
         }),
       })
@@ -256,31 +261,17 @@ export default function AdminEventsPage() {
     }
   }
 
-  const handleDeleteEvent = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this event? This will remove it from the database.")) {
-      return
-    }
-
+  const [decision,setDecision] = React.useState<{event:Event; next:string} | null>(null)
+  const [reason,setReason] = React.useState("")
+  async function transition() {
+    if (!decision) return
     try {
-      const res = await fetch(`/api/admin/events/${id}`, {
-        method: "DELETE",
-      })
-
-      const data = await res.json()
-      if (res.ok) {
-        toast.success("Event deleted successfully")
-        fetchEvents()
-      } else {
-        toast.error("Failed to delete event", {
-          description: data.error || "Please try again.",
-        })
-      }
-    } catch (err) {
-      console.error(err)
-      toast.error("Error deleting event")
-    }
+      const response = await fetch("/api/admin/events/"+decision.event.id,{method:"PATCH",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({eventStatus:decision.next,expectedUpdatedAt:decision.event.updatedAt,reason})})
+      if (!response.ok) throw new Error((await response.json()).error)
+      setDecision(null);setReason("");await fetchEvents()
+    } catch(error) { toast.error(error instanceof Error ? error.message : "Unable to update event") }
   }
-
   const resetCreateForm = () => {
     setName("")
     setDescription("")
@@ -292,7 +283,9 @@ export default function AdminEventsPage() {
     setPosterFile(null)
   }
 
-  const filteredEvents = events.filter((e) =>
+  const [statusFilter,setStatusFilter]=React.useState("")
+  const [from,setFrom]=React.useState(""),[to,setTo]=React.useState("")
+  const filteredEvents = events.filter(e=>(!statusFilter||e.eventStatus===statusFilter)&&(!from||e.eventDate.slice(0,10)>=from)&&(!to||e.eventDate.slice(0,10)<=to)).filter((e) =>
     e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     e.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
     e.contactName.toLowerCase().includes(searchQuery.toLowerCase())
@@ -328,7 +321,7 @@ export default function AdminEventsPage() {
   }
 
   return (
-    <div className="container mx-auto p-6 space-y-6 text-white">
+    <div className="container mx-auto p-6 space-y-6 text-foreground">
       {/* Crop modal for event posters */}
       {cropState.open && (
         <ImageCropModal
@@ -348,7 +341,7 @@ export default function AdminEventsPage() {
             Event Management
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Create, update, and manage upcoming institutional events and registrations.
+            Manage institutional events and their publication status.
           </p>
         </div>
 
@@ -358,65 +351,65 @@ export default function AdminEventsPage() {
               <Plus className="mr-2 h-4 w-4" /> Create New Event
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl bg-[#0e0e0e] border-white/10 text-white max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl bg-card border-border text-foreground max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Create Upcoming Event</DialogTitle>
-              <DialogDescription className="text-white/60">
-                Publish a new event details, registration cost, poster, and registration links.
+              <DialogDescription className="text-muted-foreground">
+                Save the event details as a draft for review and publication.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleCreateEvent} className="space-y-4 py-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="event-name" className="text-white/80">Event Name *</Label>
+                  <Label htmlFor="event-name" className="text-muted-foreground">Event Name *</Label>
                   <Input
                     id="event-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Hackathon 2026"
                     required
-                    className="bg-white/5 border-white/10 text-white"
+                    className="bg-white/5 border-border text-foreground"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="event-date" className="text-white/80">Event Date & Time *</Label>
+                  <Label htmlFor="event-date" className="text-muted-foreground">Event Date & Time *</Label>
                   <Input
                     id="event-date"
                     type="datetime-local"
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
                     required
-                    className="bg-white/5 border-white/10 text-white"
+                    className="bg-white/5 border-border text-foreground"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="reg-cost" className="text-white/80">Registration Cost (Optional)</Label>
+                  <Label htmlFor="reg-cost" className="text-muted-foreground">Registration Cost (Optional)</Label>
                   <div className="relative">
-                    <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                    <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="reg-cost"
                       type="number"
                       placeholder="Free or amount"
                       value={registrationCost}
                       onChange={(e) => setRegistrationCost(e.target.value)}
-                      className="pl-9 bg-white/5 border-white/10 text-white"
+                      className="pl-9 bg-white/5 border-border text-foreground"
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="reg-link" className="text-white/80">Registration URL Link *</Label>
+                  <Label htmlFor="reg-link" className="text-muted-foreground">Registration URL Link *</Label>
                   <div className="relative">
-                    <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                    <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="reg-link"
                       placeholder="https://docs.google.com/forms/..."
                       value={registrationLink}
                       onChange={(e) => setRegistrationLink(e.target.value)}
                       required
-                      className="pl-9 bg-white/5 border-white/10 text-white"
+                      className="pl-9 bg-white/5 border-border text-foreground"
                     />
                   </div>
                 </div>
@@ -424,37 +417,37 @@ export default function AdminEventsPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="contact-name" className="text-white/80">Contact Person Name *</Label>
+                  <Label htmlFor="contact-name" className="text-muted-foreground">Contact Person Name *</Label>
                   <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                    <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="contact-name"
                       placeholder="Coordinator Name"
                       value={contactName}
                       onChange={(e) => setContactName(e.target.value)}
                       required
-                      className="pl-9 bg-white/5 border-white/10 text-white"
+                      className="pl-9 bg-white/5 border-border text-foreground"
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="contact-phone" className="text-white/80">Contact Person Number *</Label>
+                  <Label htmlFor="contact-phone" className="text-muted-foreground">Contact Person Number *</Label>
                   <div className="relative">
-                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="contact-phone"
                       placeholder="Phone Number"
                       value={contactPhone}
                       onChange={(e) => setContactPhone(e.target.value)}
                       required
-                      className="pl-9 bg-white/5 border-white/10 text-white"
+                      className="pl-9 bg-white/5 border-border text-foreground"
                     />
                   </div>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="event-desc" className="text-white/80">Description *</Label>
+                <Label htmlFor="event-desc" className="text-muted-foreground">Description *</Label>
                 <Textarea
                   id="event-desc"
                   placeholder="Provide details about the schedule, tracks, and guest speakers..."
@@ -462,12 +455,12 @@ export default function AdminEventsPage() {
                   onChange={(e) => setDescription(e.target.value)}
                   required
                   rows={4}
-                  className="bg-white/5 border-white/10 text-white"
+                  className="bg-white/5 border-border text-foreground"
                 />
               </div>
 
-              <div className="space-y-2 border-t border-white/10 pt-4">
-                <Label htmlFor="poster" className="text-white/80 flex items-center gap-2">
+              <div className="space-y-2 border-t border-border pt-4">
+                <Label htmlFor="poster" className="text-muted-foreground flex items-center gap-2">
                   <Upload className="h-4 w-4" /> Upload Event Poster (Optional) — 3:4 portrait
                 </Label>
                 {/* Hidden file input — opens crop on selection */}
@@ -490,7 +483,7 @@ export default function AdminEventsPage() {
                 <button
                   type="button"
                   onClick={() => createPosterInputRef.current?.click()}
-                  className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white text-sm transition-colors"
+                  className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg border border-border bg-white/5 text-muted-foreground hover:bg-white/10 hover:text-foreground text-sm transition-colors"
                 >
                   <Upload className="h-4 w-4 shrink-0" />
                   {posterFile ? posterFile.name : "Choose poster image…"}
@@ -502,12 +495,12 @@ export default function AdminEventsPage() {
                 )}
               </div>
 
-              <DialogFooter className="pt-4 border-t border-white/10">
+              <DialogFooter className="pt-4 border-t border-border">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => setIsCreateOpen(false)}
-                  className="border-white/10 text-white hover:bg-white/5"
+                  className="border-border text-foreground hover:bg-white/5"
                 >
                   Cancel
                 </Button>
@@ -518,10 +511,10 @@ export default function AdminEventsPage() {
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Publishing...
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
                     </>
                   ) : (
-                    "Publish Event"
+                    "Save draft"
                   )}
                 </Button>
               </DialogFooter>
@@ -531,63 +524,67 @@ export default function AdminEventsPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-4 bg-black/40 border border-white/10 p-4 rounded-xl">
+      <div className="flex items-center gap-4 bg-card border border-border p-4 rounded-xl">
         <div className="relative w-full max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search events..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 bg-white/5 border-white/10 text-white"
+            className="pl-9 bg-white/5 border-border text-foreground"
           />
         </div>
       </div>
 
+      <div className="flex flex-wrap items-end gap-3"><label>Status<select className="block border bg-background p-2" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>{["","DRAFT","PUBLISHED","CANCELLED","ARCHIVED"].map(v=><option key={v} value={v}>{v||"All statuses"}</option>)}</select></label>
+      <label>From (UTC)<Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Through (UTC)<Input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></div>
+      <section className="grid gap-3 sm:grid-cols-3">{["DRAFT","PUBLISHED","CANCELLED","ARCHIVED","Upcoming published","Past published"].map(label=><div key={label} className="rounded border bg-card p-3">{label}<strong className="block text-xl">{filteredEvents.filter(e=>label.endsWith("published")?e.eventStatus==="PUBLISHED" && (new Date(e.eventDate).getTime()>=Date.now())===label.startsWith("Upcoming"):e.eventStatus===label).length}</strong></div>)}</section>
+      <details><summary>Events by event month (UTC)</summary>{Object.entries(filteredEvents.reduce<Record<string,number>>((totals,e)=>{const month=e.eventDate.slice(0,7);totals[month]=(totals[month]??0)+1;return totals},{})).sort().map(([month,count])=><p key={month}>{month} ? {count}</p>)}</details>
       {/* Events Table */}
-      <div className="border border-white/10 rounded-xl bg-black/40 overflow-hidden">
+      <div className="border border-border rounded-xl bg-card overflow-hidden">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-4">
             <Loader2 className="h-10 w-10 animate-spin text-[#c9f53b]" />
-            <p className="text-sm text-white/55">Loading events...</p>
+            <p className="text-sm text-muted-foreground">Loading events...</p>
           </div>
         ) : filteredEvents.length === 0 ? (
           <div className="text-center py-20">
-            <p className="text-white/60">No events found.</p>
-            <p className="text-xs text-white/40 mt-1">Publish your first upcoming event above!</p>
+            <p className="text-muted-foreground">No events found.</p>
+            <p className="text-xs text-muted-foreground mt-1">Publish your first upcoming event above!</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="border-white/10">
-                <TableRow className="border-white/10 hover:bg-transparent">
-                  <TableHead className="text-white/70 font-semibold">Event Name</TableHead>
-                  <TableHead className="text-white/70 font-semibold">Date & Time</TableHead>
-                  <TableHead className="text-white/70 font-semibold">Registration Cost</TableHead>
-                  <TableHead className="text-white/70 font-semibold">Contact Person</TableHead>
-                  <TableHead className="text-white/70 font-semibold text-right">Actions</TableHead>
+              <TableHeader className="border-border">
+                <TableRow className="border-border hover:bg-transparent">
+                  <TableHead className="text-muted-foreground font-semibold">Event Name</TableHead>
+                  <TableHead className="text-muted-foreground font-semibold">Date & Time</TableHead>
+                  <TableHead className="text-muted-foreground font-semibold">Registration Cost</TableHead>
+                  <TableHead className="text-muted-foreground font-semibold">Contact Person</TableHead>
+                  <TableHead className="text-muted-foreground font-semibold text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredEvents.map((item) => (
-                  <TableRow key={item.id} className="border-white/10 hover:bg-white/5">
+                  <TableRow key={item.id} className="border-border hover:bg-white/5">
                     <TableCell className="font-semibold flex items-center gap-3">
                       {item.posterUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={item.posterUrl}
                           alt=""
-                          className="h-12 w-9 rounded object-cover border border-white/10 shrink-0"
+                          className="h-12 w-9 rounded object-cover border border-border shrink-0"
                           style={{ aspectRatio: "3/4" }}
                         />
                       )}
                       <div>
-                        <div className="font-medium text-white">{item.name}</div>
-                        <div className="text-xs text-white/40 max-w-xs truncate">{item.description}</div>
+                        <div className="font-medium text-foreground">{item.name} <Badge variant="outline">{item.eventStatus}</Badge></div>
+                        <div className="text-xs text-muted-foreground max-w-xs truncate">{item.description}</div>
                       </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5 text-sm">
-                        <Clock className="h-3.5 w-3.5 text-white/55" />
+                        <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                         {new Date(item.eventDate).toLocaleString("default", {
                           dateStyle: "medium",
                           timeStyle: "short",
@@ -601,26 +598,27 @@ export default function AdminEventsPage() {
                         </Badge>
                       ) : (
                         <Badge className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/10">
-                          Free
+                          {item.registrationCost === null ? "Unspecified" : "Free"}
                         </Badge>
                       )}
                     </TableCell>
                     <TableCell>
                       <div>
                         <div className="text-sm font-medium">{item.contactName}</div>
-                        <div className="text-xs text-white/40">{item.contactPhone}</div>
+                        <div className="text-xs text-muted-foreground">{item.contactPhone}</div>
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" className="h-8 w-8 p-0 text-white/60 hover:text-white">
+                          <Button variant="ghost" className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground">
                             <MoreHorizontal className="h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="bg-[#181818] border-white/10 text-white">
+                        <DropdownMenuContent align="end" className="bg-popover border-border text-foreground">
                           <DropdownMenuLabel>Actions</DropdownMenuLabel>
                           <DropdownMenuSeparator className="bg-white/10" />
+                          <DropdownMenuItem onClick={()=>setPreview(item)}>Preview event</DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => handleEditOpen(item)}
                             className="hover:bg-white/10 cursor-pointer flex items-center gap-2"
@@ -629,19 +627,13 @@ export default function AdminEventsPage() {
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => {
-                              window.open(item.registrationLink, "_blank")
+                              if(/^https?:\/\//i.test(item.registrationLink)) window.open(item.registrationLink, "_blank","noopener,noreferrer")
                             }}
                             className="hover:bg-white/10 cursor-pointer flex items-center gap-2"
                           >
                             <LinkIcon className="h-4 w-4 text-blue-400" /> Go to Reg Link
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={session?.user?.role === "EDITOR"}
-                            onClick={() => handleDeleteEvent(item.id)}
-                            className="hover:bg-white/10 text-rose-400 hover:text-rose-300 cursor-pointer flex items-center gap-2"
-                          >
-                            <Trash2 className="h-4 w-4" /> Delete
-                          </DropdownMenuItem>
+                          {(item.eventStatus === "DRAFT" ? ["PUBLISHED"] : item.eventStatus === "PUBLISHED" ? ["CANCELLED",...(new Date(item.eventDate)<=new Date()?["ARCHIVED"]:[])] : item.eventStatus === "CANCELLED" ? ["ARCHIVED"] : []).map(next=><DropdownMenuItem key={next} onClick={()=>{setReason("");setDecision({event:item,next})}}>{({PUBLISHED:"Publish",CANCELLED:"Cancel event",ARCHIVED:"Archive"})[next as "PUBLISHED"|"CANCELLED"|"ARCHIVED"]}</DropdownMenuItem>)}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
@@ -653,64 +645,71 @@ export default function AdminEventsPage() {
         )}
       </div>
 
+      <Dialog open={!!preview} onOpenChange={open=>{if(!open)setPreview(null)}}><DialogContent><DialogHeader><DialogTitle>{preview?.name}</DialogTitle><DialogDescription>{preview?.eventStatus} ? {preview && new Date(preview.eventDate).toLocaleString()}</DialogDescription></DialogHeader>
+      {preview?.posterUrl && <img src={preview.posterUrl} alt={preview.name} className="max-h-64 object-contain"/>}<p>{preview?.description}</p><p>{preview?.contactName} ? {preview?.contactPhone}</p><p>{preview?.registrationCost==null?"Registration fee unspecified":preview.registrationCost===0?"Free registration":String(preview.registrationCost)}</p></DialogContent></Dialog>
+      <AlertDialog open={!!decision} onOpenChange={open=>{if(!open)setDecision(null)}}>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Change event status</AlertDialogTitle>
+        <AlertDialogDescription>{decision?.event.name} ? {decision?.next}</AlertDialogDescription></AlertDialogHeader>
+        <Input aria-label="Decision reason" placeholder="Reason for this decision" value={reason} onChange={e=>setReason(e.target.value)}/>
+        <AlertDialogFooter><AlertDialogCancel>Back</AlertDialogCancel><Button disabled={decision?.next==="CANCELLED"&&!reason.trim()} onClick={transition}>Confirm</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
       {/* Edit Event Dialog */}
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
-        <DialogContent className="max-w-2xl bg-[#0e0e0e] border-white/10 text-white max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl bg-card border-border text-foreground max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Event Details</DialogTitle>
-            <DialogDescription className="text-white/60">
+            <DialogDescription className="text-muted-foreground">
               Update the fields below to adjust event scheduling, information or poster.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEditEvent} className="space-y-4 py-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="edit-event-name" className="text-white/80">Event Name *</Label>
+                <Label htmlFor="edit-event-name" className="text-muted-foreground">Event Name *</Label>
                 <Input
                   id="edit-event-name"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   required
-                  className="bg-white/5 border-white/10 text-white"
+                  className="bg-white/5 border-border text-foreground"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-event-date" className="text-white/80">Event Date & Time *</Label>
+                <Label htmlFor="edit-event-date" className="text-muted-foreground">Event Date & Time *</Label>
                 <Input
                   id="edit-event-date"
                   type="datetime-local"
                   value={editEventDate}
                   onChange={(e) => setEditEventDate(e.target.value)}
                   required
-                  className="bg-white/5 border-white/10 text-white"
+                  className="bg-white/5 border-border text-foreground"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="edit-reg-cost" className="text-white/80">Registration Cost (Optional)</Label>
+                <Label htmlFor="edit-reg-cost" className="text-muted-foreground">Registration Cost (Optional)</Label>
                 <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     id="edit-reg-cost"
                     type="number"
                     value={editRegistrationCost}
                     onChange={(e) => setEditRegistrationCost(e.target.value)}
-                    className="pl-9 bg-white/5 border-white/10 text-white"
+                    className="pl-9 bg-white/5 border-border text-foreground"
                   />
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-reg-link" className="text-white/80">Registration URL Link *</Label>
+                <Label htmlFor="edit-reg-link" className="text-muted-foreground">Registration URL Link *</Label>
                 <div className="relative">
-                  <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                  <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     id="edit-reg-link"
                     value={editRegistrationLink}
                     onChange={(e) => setEditRegistrationLink(e.target.value)}
                     required
-                    className="pl-9 bg-white/5 border-white/10 text-white"
+                    className="pl-9 bg-white/5 border-border text-foreground"
                   />
                 </div>
               </div>
@@ -718,47 +717,47 @@ export default function AdminEventsPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="edit-contact-name" className="text-white/80">Contact Person Name *</Label>
+                <Label htmlFor="edit-contact-name" className="text-muted-foreground">Contact Person Name *</Label>
                 <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     id="edit-contact-name"
                     value={editContactName}
                     onChange={(e) => setEditContactName(e.target.value)}
                     required
-                    className="pl-9 bg-white/5 border-white/10 text-white"
+                    className="pl-9 bg-white/5 border-border text-foreground"
                   />
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-contact-phone" className="text-white/80">Contact Person Number *</Label>
+                <Label htmlFor="edit-contact-phone" className="text-muted-foreground">Contact Person Number *</Label>
                 <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     id="edit-contact-phone"
                     value={editContactPhone}
                     onChange={(e) => setEditContactPhone(e.target.value)}
                     required
-                    className="pl-9 bg-white/5 border-white/10 text-white"
+                    className="pl-9 bg-white/5 border-border text-foreground"
                   />
                 </div>
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="edit-event-desc" className="text-white/80">Description *</Label>
+              <Label htmlFor="edit-event-desc" className="text-muted-foreground">Description *</Label>
               <Textarea
                 id="edit-event-desc"
                 value={editDescription}
                 onChange={(e) => setEditDescription(e.target.value)}
                 required
                 rows={4}
-                className="bg-white/5 border-white/10 text-white"
+                className="bg-white/5 border-border text-foreground"
               />
             </div>
 
-            <div className="space-y-2 border-t border-white/10 pt-4">
-              <Label htmlFor="edit-poster" className="text-white/80 flex items-center gap-2">
+            <div className="space-y-2 border-t border-border pt-4">
+              <Label htmlFor="edit-poster" className="text-muted-foreground flex items-center gap-2">
                 <Upload className="h-4 w-4" /> Replace Event Poster (Optional) — 3:4 portrait
               </Label>
               <input
@@ -780,7 +779,7 @@ export default function AdminEventsPage() {
               <button
                 type="button"
                 onClick={() => editPosterInputRef.current?.click()}
-                className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white text-sm transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg border border-border bg-white/5 text-muted-foreground hover:bg-white/10 hover:text-foreground text-sm transition-colors"
               >
                 <Upload className="h-4 w-4 shrink-0" />
                 {editPosterFile ? editPosterFile.name : "Choose replacement poster…"}
@@ -790,12 +789,12 @@ export default function AdminEventsPage() {
               )}
             </div>
 
-            <DialogFooter className="pt-4 border-t border-white/10">
+            <DialogFooter className="pt-4 border-t border-border">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setIsEditOpen(false)}
-                className="border-white/10 text-white hover:bg-white/5"
+                className="border-border text-foreground hover:bg-white/5"
               >
                 Cancel
               </Button>

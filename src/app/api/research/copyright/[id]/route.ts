@@ -124,12 +124,20 @@ export async function PATCH(
     if (safeBody.reimbursement !== undefined) updateData.reimbursement = safeBody.reimbursement ? parseFloat(safeBody.reimbursement as string) : null
 
     if (wantsStu) {
-      await prisma.copyrightStudentAuthor.deleteMany({ where: { copyrightId: id } })
-      updateData.studentAuthors = { create: (body.studentAuthorIds as string[]).map((uId) => ({ userId: uId })) }
+      const ids: string[] = body.studentAuthorIds
+      const added = ids.filter(userId => !existing.studentAuthors.some(member => member.userId === userId))
+      updateData.studentAuthors = {
+        deleteMany: { userId: { notIn: ids } },
+        create: added.map(userId => ({ userId })),
+      }
     }
     if (wantsFac) {
-      await prisma.copyrightTeacherAuthor.deleteMany({ where: { copyrightId: id } })
-      updateData.facultyAuthors = { create: (body.facultyAuthorIds as string[]).map((uId) => ({ userId: uId, verificationStatus: 'ACCEPTED' })) }
+      const ids: string[] = body.facultyAuthorIds
+      const added = ids.filter(userId => !existing.facultyAuthors.some(member => member.userId === userId))
+      updateData.facultyAuthors = {
+        deleteMany: { AND: [{ userId: { not: null } }, { userId: { notIn: ids } }] },
+        create: added.map(userId => ({ userId, verificationStatus: 'ACCEPTED' })),
+      }
     }
 
     const copyright = await prisma.copyright.update({

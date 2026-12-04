@@ -1,5 +1,6 @@
 "use client"
 
+import FDPAddForm from "@/components/fdp/fdpAddForm"
 import { isAdminOrHigher } from "@/lib/auth/permissions"
 import * as React from "react"
 import { GraduationCap, ShieldAlert } from "lucide-react"
@@ -66,10 +67,11 @@ export default function AdminFDPPage() {
       </div>
 
       {/* Analytics Stats */}
-      <AdminFDPStats key={statsRefreshKey} />
+      <FDPAddForm onSuccess={handleRefreshStats}/>
+
 
       {/* Main Table */}
-      <AdminFDPTable onRefresh={handleRefreshStats} />
+      <AdminFDPTable key={statsRefreshKey} onRefresh={handleRefreshStats} />
     </div>
   )
 }

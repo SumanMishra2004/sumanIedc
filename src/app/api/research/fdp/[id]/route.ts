@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { individualSession, managesIndividuals } from "@/lib/research/individual-access";
 import prisma from "@/lib/prisma";
 import { UserRole, FDPStatus } from "@prisma/client";
 import { fdpSchema } from "@/lib/validations/fdp";
@@ -10,8 +10,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid record ID"},{status:400});
 
     if (!session?.user) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -40,7 +43,7 @@ export async function GET(
 
     // Access control: admins see all, otherwise user must be owner
     const isOwner = session.user.id === fdp.userId;
-    const isAdmin = session.user.role === "ADMIN";
+    const isAdmin = managesIndividuals(session.user.role);
 
     if (!isOwner && !isAdmin) {
         return NextResponse.json(
@@ -65,8 +68,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid record ID"},{status:400});
 
     if (!session?.user) {
       return NextResponse.json(
@@ -88,7 +94,7 @@ export async function PATCH(
     }
 
     const isOwner = session.user.id === existingFDP.userId;
-    const isAdmin = session.user.role === "ADMIN";
+    const isAdmin = managesIndividuals(session.user.role);
 
     if (!isOwner && !isAdmin) {
         return NextResponse.json(
@@ -105,6 +111,7 @@ export async function PATCH(
       delete body.updateComment;
     }
 
+    if(body.expectedUpdatedAt && body.expectedUpdatedAt!==existingFDP.updatedAt.toISOString()) return NextResponse.json({error:"Record changed. Refresh before editing."},{status:409});
     const currentStatus = existingFDP.fdpStatus;
     const newStatus = body.fdpStatus as FDPStatus | undefined;
 
@@ -161,19 +168,29 @@ export async function PATCH(
     }
 
     // Automated transitions
-    if (!isAdmin && currentStatus === FDPStatus.APPROVED) {
-      // Re-submit if user edits their own approved FDP
-      dataToUpdate.fdpStatus = FDPStatus.SUBMITTED;
-      dataToUpdate.updateComment = null;
+    if (!isAdmin && currentStatus !== "SUBMITTED") return NextResponse.json({error:"Record is locked for review"},{status:409});
+    if (newStatus && !(currentStatus === "SUBMITTED" && !existingFDP.updateComment && newStatus === "UNDER_REVIEW" ||
+        currentStatus === "UNDER_REVIEW" && (newStatus === "APPROVED" || newStatus === "SUBMITTED" && body.updateComment?.trim())))
+      return NextResponse.json({error:"Invalid review transition"},{status:409});
+    if (newStatus === "APPROVED" && existingFDP.userId === session.user.id) return NextResponse.json({error:"Independent approval required"},{status:403});
+    if (currentStatus === "APPROVED" && Object.keys(dataToUpdate).some(key=>key!=="isPublic")) {
+      if (!body.reason?.trim()) return NextResponse.json({error:"Provide a reason for reopening this record"},{status:400});
+      dataToUpdate.fdpStatus="SUBMITTED";
     }
-
-    const updatedFDP = await prisma.fDP.update({
-      where: { id },
-      data: dataToUpdate,
-      include: {
-        user: { select: { name: true, email: true } }
-      }
+    if (!isAdmin || newStatus === "APPROVED") dataToUpdate.updateComment=null;
+    const updatedFDP = await prisma.$transaction(async tx => {
+      const change = await tx.fDP.updateMany({where:{id,updatedAt:existingFDP.updatedAt},data:dataToUpdate});
+      if (!change.count) return null;
+      const record = await tx.fDP.findUniqueOrThrow({where:{id},include:{user:{select:{name:true,email:true}}}});
+      await tx.auditLog.create({data:{actorId:session.user.id,actorEmail:session.user.email,actorRole:session.user.role,
+        action:newStatus ? "FDP_"+newStatus : existingFDP.updateComment && !isAdmin ? "FDP_RESUBMITTED" : "FDP_UPDATED",
+        resourceType:"FDP",resourceId:id,reason:body.reason || dataToUpdate.updateComment || null,metadata:{ownerId:record.userId},
+        oldValue:{status:currentStatus,title:existingFDP.title,comment:existingFDP.updateComment,isPublic:existingFDP.isPublic},
+        newValue:{status:record.fdpStatus,title:record.title,comment:record.updateComment,isPublic:record.isPublic}}});
+      return record;
     });
+    if (!updatedFDP) return NextResponse.json({error:"Record changed. Refresh and retry."},{status:409});
+
 
     // Send notifications on status transitions
     if (newStatus && newStatus !== currentStatus) {
@@ -257,8 +274,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth();
+        const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
         const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid record ID"},{status:400});
     
         if (!session?.user) {
           return NextResponse.json(
@@ -281,7 +301,7 @@ export async function DELETE(
         }
     
         const isOwner = session.user.id === existingFDP.userId;
-        const isAdmin = session.user.role === "ADMIN";
+        const isAdmin = managesIndividuals(session.user.role);
     
         if (!isOwner && !isAdmin) {
             return NextResponse.json(
@@ -290,8 +310,9 @@ export async function DELETE(
             );
         }
     
-        await prisma.fDP.delete({
-          where: { id },
+        await prisma.$transaction(async tx=>{
+          const record=await tx.fDP.delete({where:{id,...(isAdmin?{}:{userId:session.user.id,fdpStatus:"SUBMITTED" as const})}});
+          await tx.auditLog.create({data:{actorId:session.user.id,actorRole:session.user.role,actorEmail:session.user.email,action:"FDP_DELETED",resourceType:"FDP",resourceId:id,metadata:{ownerId:record.userId}}});
         });
     
         return NextResponse.json({ message: "FDP deleted successfully" });

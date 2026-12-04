@@ -51,11 +51,11 @@ export default function AdminCertificateDetail({
     setIsUpdating(true)
     try {
       const response = await updateCertificate(certificate.id, {
-        certificateStatus: "APPROVED",
+        certificateStatus: certificate.certificateStatus === "SUBMITTED" ? "UNDER_REVIEW" : "APPROVED",
         updateComment: null // Clear comments when approved
       })
       if (response.data) {
-        toast.success("Certificate successfully approved!")
+        toast.success("Review updated")
         onSuccess()
         onClose()
       } else {
@@ -250,7 +250,7 @@ export default function AdminCertificateDetail({
             )}
 
             {/* Feedback Box (Revision request) */}
-            {certificate.certificateStatus !== "APPROVED" && (
+            {certificate.certificateStatus === "UNDER_REVIEW" && (
               <div className="space-y-2 pt-2">
                 <h3 className="text-sm font-semibold text-foreground">Request Corrections</h3>
                 <Textarea
@@ -283,7 +283,7 @@ export default function AdminCertificateDetail({
               disabled={isUpdating}
             >
               <ShieldCheck className="h-4 w-4 mr-2" />
-              Approve Certificate
+              {certificate.certificateStatus === "SUBMITTED" ? "Start review" : "Approve"}
             </Button>
           )}
 

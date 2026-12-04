@@ -129,7 +129,7 @@ export function GrantTable({
   }
 
   const canDeleteGrant = (grant: GrantIn) =>
-    userRole === "ADMIN" || isCurrentUserPiOrCoPi(grant)
+    userRole === "SUPERADMIN"
 
   const handleBulkDelete = async () => {
     const selectedIds = Object.keys(rowSelection).filter((k) => rowSelection[k])
@@ -396,8 +396,8 @@ export function GrantTable({
       enableHiding: false,
       cell: ({ row }) => {
         const grant = row.original
-        const canEdit = (userRole === "ADMIN" && grant.isPublic) || (userRole !== "ADMIN" && isCurrentUserPiOrCoPi(grant))
-        const canDel = userRole === "ADMIN" || isCurrentUserPiOrCoPi(grant)
+        const canEdit = userRole === "SUPERADMIN" || userRole === "ADMIN" || grant.facultyAuthors.some(author => author.userId === currentUserId && author.role === "FACULTY_PI" && author.verificationStatus === "ACCEPTED")
+        const canDel = userRole === "SUPERADMIN"
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

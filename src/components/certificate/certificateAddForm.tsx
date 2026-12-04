@@ -1,5 +1,7 @@
 "use client";
 
+import { IndividualOwnerPicker } from "@/components/IndividualOwnerPicker";
+import { useSession } from "next-auth/react";
 import { useState, useRef, useCallback } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -164,6 +166,9 @@ export default function CertificateAddForm({
   onSuccess?: () => void;
   trigger?: React.ReactNode;
 }) {
+  const {data:session}=useSession();
+  const privileged=["ADMIN","SUPERADMIN"].includes(session?.user?.role??"");
+  const [owner,setOwner]=useState("");
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [keywordInput, setKeywordInput] = useState("");
@@ -210,19 +215,9 @@ export default function CertificateAddForm({
       return;
     }
     setDocumentFile(file);
-    setUploadingDocument(true);
-    try {
-      const url = await uploadFile(file);
-      form.setValue("documentUrl", url, { shouldValidate: true });
-      toast.success("Certificate document uploaded");
-    } catch {
-      toast.error("Document upload failed — please try again");
-      setDocumentFile(null);
-      form.setValue("documentUrl", "");
-    } finally {
-      setUploadingDocument(false);
-      e.target.value = "";
-    }
+    form.setValue("documentUrl", file.name, {shouldValidate:true});
+    e.target.value="";
+
   }, [form]);
 
   const addKeyword = useCallback(() => {
@@ -253,10 +248,12 @@ export default function CertificateAddForm({
       try {
         const response = await createCertificate({
           ...data,
+          userId:owner||undefined,
+          documentUrl:undefined,
           description: data.description || undefined,
           remark: data.remark || undefined,
           dateOfCompletion: new Date(data.dateOfCompletion).toISOString(),
-        });
+        },documentFile);
 
         if (response.error) {
           toast.error(response.error);
@@ -273,7 +270,7 @@ export default function CertificateAddForm({
         setIsSubmitting(false);
       }
     },
-    [onSuccess, resetForm]
+    [owner, onSuccess, resetForm, documentFile]
   );
 
   const handleFormSubmit = useCallback(
@@ -356,6 +353,7 @@ export default function CertificateAddForm({
                 className="px-6 sm:px-8 py-7 space-y-8"
                 noValidate
               >
+                {privileged && <IndividualOwnerPicker facultyOnly={false} value={owner} onChange={setOwner}/>}
                 {/* ① Basic Information */}
                 <section>
                   <SectionHeader

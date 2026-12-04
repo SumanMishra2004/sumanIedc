@@ -32,16 +32,8 @@ export const fdpSchema = z.object({
     .max(200, "Organizer name cannot exceed 200 characters")
     .nullable()
     .optional(),
-  startDate: z
-    .union([z.string(), z.date()])
-    .refine((val) => val !== null && val !== undefined && val !== "", {
-      message: "Start date is required",
-    }),
-  endDate: z
-    .union([z.string(), z.date()])
-    .refine((val) => val !== null && val !== undefined && val !== "", {
-      message: "End date is required",
-    }),
+  startDate: z.union([z.string(),z.date()]).refine(v=>Number.isFinite(new Date(v).getTime()),"Invalid start date").nullish(),
+  endDate: z.union([z.string(),z.date()]).refine(v=>Number.isFinite(new Date(v).getTime()),"Invalid end date").nullish(),
   topic: z
     .string()
     .trim()

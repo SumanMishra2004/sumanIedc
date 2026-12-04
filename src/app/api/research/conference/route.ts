@@ -42,20 +42,23 @@ export async function GET(req: NextRequest) {
     // Build where clause
     const where: any = {}
 
+    const accessScope: typeof where = {}
     // Access control based on role
     if (!session) {
-      where.isPublic = true
+      accessScope.isPublic = true
     } else if (canViewAllResearch(session.user.role)) {
       // EDITOR / ADMIN / SUPERADMIN — no filter
     } else if (session.user.role === UserRole.FACULTY) {
-      where.OR = [
+      accessScope.OR = [
         { facultyAuthors: { some: { userId: session.user.id } } }
       ]
     } else {
-      where.OR = [
+      accessScope.OR = [
         { studentAuthors: { some: { userId: session.user.id } } }
       ]
     }
+
+    where.AND = [accessScope]
 
     // Apply filters
     if (conferenceStatus) {
@@ -189,6 +192,11 @@ export async function POST(request: Request) {
     const body = await request.json()
 
     // Validate using Zod schema
+    if (session.user.role === UserRole.STUDENT || session.user.role === UserRole.FACULTY) {
+      body.conferenceStatus = 'SUBMITTED'
+      body.teacherStatus = 'UPLOADED'
+      body.isPublic = false
+    }
     const validation = conferenceSchema.safeParse(body)
     if (!validation.success) {
       return NextResponse.json(
@@ -355,6 +363,7 @@ export async function DELETE(request: Request) {
     // Delete conferences (cascade will handle authors)
     const result = await prisma.conference.deleteMany({
       where: {
+        ...(session.user.role === UserRole.FACULTY ? { facultyAuthors: { some: { userId: session.user.id } } } : {}),
         id: {
           in: ids
         }

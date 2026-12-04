@@ -1,5 +1,7 @@
+import { removeGrantFile } from "@/lib/research/grant-file-storage";
+import { evidencePrefix,certificatePayload,saveWithEvidence } from "@/lib/research/certificate-evidence";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { individualSession, managesIndividuals } from "@/lib/research/individual-access";
 import prisma from "@/lib/prisma";
 import { UserRole, CertificateStatus } from "@prisma/client";
 import { certificateSchema } from "@/lib/validations/certificate";
@@ -10,8 +12,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY","STUDENT"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid record ID"},{status:400});
 
     const certificate = await prisma.certificate.findUnique({
       where: { id },
@@ -36,10 +41,10 @@ export async function GET(
 
     // Access control
     const isOwner = session?.user?.id === certificate.userId;
-    const isAdmin = session?.user?.role === UserRole.ADMIN;
+    const isAdmin = managesIndividuals(session?.user?.role);
     const isPublic = certificate.isPublic;
 
-    if (!isPublic && !isOwner && !isAdmin) {
+    if (!isOwner && !isAdmin) {
       return NextResponse.json(
         { error: "Unauthorized" },
         { status: 403 }
@@ -48,6 +53,7 @@ export async function GET(
 
     return NextResponse.json(certificate);
   } catch (error) {
+    if(error instanceof SyntaxError || error instanceof Error && error.message==="Invalid evidence") return NextResponse.json({error:"Invalid submission or file"},{status:400});
     console.error("Error fetching certificate:", error);
     return NextResponse.json(
       { error: "Internal server error" },
@@ -62,8 +68,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY","STUDENT"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid record ID"},{status:400});
 
     if (!session?.user) {
       return NextResponse.json(
@@ -72,7 +81,7 @@ export async function PATCH(
       );
     }
 
-    const body = await req.json();
+    const {body,file} = await certificatePayload(req);
 
     // Check if certificate exists
     const existingCert = await prisma.certificate.findUnique({
@@ -86,8 +95,9 @@ export async function PATCH(
       );
     }
 
+    if(body.documentUrl && body.documentUrl !== existingCert.documentUrl) return NextResponse.json({error:"Upload certificate evidence with the form"},{status:400});
     const isOwner = session.user.id === existingCert.userId;
-    const isAdmin = session.user.role === UserRole.ADMIN;
+    const isAdmin = managesIndividuals(session.user.role);
 
     if (!isOwner && !isAdmin) {
       return NextResponse.json(
@@ -102,6 +112,7 @@ export async function PATCH(
       delete body.updateComment;
     }
 
+    if(body.expectedUpdatedAt && body.expectedUpdatedAt!==existingCert.updatedAt.toISOString()) return NextResponse.json({error:"Record changed. Refresh before editing."},{status:409});
     const currentStatus = existingCert.certificateStatus;
     const newStatus = body.certificateStatus as CertificateStatus | undefined;
 
@@ -152,25 +163,34 @@ export async function PATCH(
     }
 
     // Automated transitions
-    if (!isAdmin && currentStatus === CertificateStatus.APPROVED) {
-      // Re-submit if user edits their own approved certificate
-      dataToUpdate.certificateStatus = CertificateStatus.SUBMITTED;
-      dataToUpdate.updateComment = null;
+    if (!isAdmin && currentStatus !== "SUBMITTED") return NextResponse.json({error:"Record is locked for review"},{status:409});
+    if (newStatus && !(currentStatus === "SUBMITTED" && !existingCert.updateComment && newStatus === "UNDER_REVIEW" ||
+        currentStatus === "UNDER_REVIEW" && (newStatus === "APPROVED" || newStatus === "SUBMITTED" && body.updateComment?.trim())))
+      return NextResponse.json({error:"Invalid review transition"},{status:409});
+    if (newStatus === "APPROVED" && existingCert.userId === session.user.id) return NextResponse.json({error:"Independent approval required"},{status:403});
+    if (currentStatus === "APPROVED" && Object.keys(dataToUpdate).some(key=>key!=="isPublic")) {
+      if (!body.reason?.trim()) return NextResponse.json({error:"Provide a reason for reopening this record"},{status:400});
+      dataToUpdate.certificateStatus="SUBMITTED";
+    }
+    if (!isAdmin || newStatus === "APPROVED") dataToUpdate.updateComment=null;
+    const updatedCertificate = await saveWithEvidence(file,url=>prisma.$transaction(async tx => {
+      if(url) dataToUpdate.documentUrl=url;
+      const change = await tx.certificate.updateMany({where:{id,updatedAt:existingCert.updatedAt},data:dataToUpdate});
+      if (!change.count) return null;
+      const record = await tx.certificate.findUniqueOrThrow({where:{id},include:{user:{select:{name:true,email:true}}}});
+      await tx.auditLog.create({data:{actorId:session.user.id,actorEmail:session.user.email,actorRole:session.user.role,
+        action:newStatus ? "CERTIFICATE_"+newStatus : existingCert.updateComment && !isAdmin ? "CERTIFICATE_RESUBMITTED" : "CERTIFICATE_UPDATED",
+        resourceType:"Certificate",resourceId:id,reason:body.reason || dataToUpdate.updateComment || null,metadata:{ownerId:record.userId},
+        oldValue:{status:currentStatus,title:existingCert.title,comment:existingCert.updateComment,isPublic:existingCert.isPublic},
+        newValue:{status:record.certificateStatus,title:record.title,comment:record.updateComment,isPublic:record.isPublic}}});
+      return record;
+    }));
+    if (!updatedCertificate) return NextResponse.json({error:"Record changed. Refresh and retry."},{status:409});
+    if(existingCert.documentUrl?.startsWith(evidencePrefix) && existingCert.documentUrl!==updatedCertificate.documentUrl && process.env.APPWRITE_CERTIFICATE_BUCKET_ID) {
+      await removeGrantFile(process.env.APPWRITE_CERTIFICATE_BUCKET_ID,existingCert.documentUrl.slice(evidencePrefix.length)).catch(()=>console.error("Certificate storage cleanup pending",id));
     }
 
-    const updatedCertificate = await prisma.certificate.update({
-      where: { id },
-      data: dataToUpdate,
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
-    });
+
 
     // Send notifications on status transitions
     if (newStatus && newStatus !== currentStatus) {
@@ -240,6 +260,7 @@ export async function PATCH(
 
     return NextResponse.json(updatedCertificate);
   } catch (error) {
+    if(error instanceof SyntaxError || error instanceof Error && error.message==="Invalid evidence") return NextResponse.json({error:"Invalid submission or file"},{status:400});
     console.error("Error updating certificate:", error);
     return NextResponse.json(
       { error: "Internal server error" },
@@ -254,8 +275,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY","STUDENT"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid record ID"},{status:400});
 
     if (!session?.user) {
       return NextResponse.json(
@@ -278,7 +302,7 @@ export async function DELETE(
     }
 
     const isOwner = session.user.id === existingCert.userId;
-    const isAdmin = session.user.role === UserRole.ADMIN;
+    const isAdmin = managesIndividuals(session.user.role);
 
     if (!isOwner && !isAdmin) {
       return NextResponse.json(
@@ -287,12 +311,14 @@ export async function DELETE(
       );
     }
 
-    await prisma.certificate.delete({
-      where: { id },
-    });
+    await prisma.$transaction(async tx=>{
+          const record=await tx.certificate.delete({where:{id,...(isAdmin?{}:{userId:session.user.id,certificateStatus:"SUBMITTED" as const})}});
+          await tx.auditLog.create({data:{actorId:session.user.id,actorRole:session.user.role,actorEmail:session.user.email,action:"CERTIFICATE_DELETED",resourceType:"Certificate",resourceId:id,metadata:{ownerId:record.userId}}});
+        });
 
     return NextResponse.json({ message: "Certificate deleted successfully" });
   } catch (error) {
+    if(error instanceof SyntaxError || error instanceof Error && error.message==="Invalid evidence") return NextResponse.json({error:"Invalid submission or file"},{status:400});
     console.error("Error deleting certificate:", error);
     return NextResponse.json(
       { error: "Internal server error" },

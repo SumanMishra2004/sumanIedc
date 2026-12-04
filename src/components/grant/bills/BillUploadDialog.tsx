@@ -26,6 +26,7 @@ import {
 import { uploadBill } from "@/lib/research/grant-in"
 
 interface BillUploadDialogProps {
+  previousBillId?: string
   grantId: string
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -42,6 +43,7 @@ const BILL_TYPE_LABELS: Record<BillType, string> = {
 }
 
 export function BillUploadDialog({
+  previousBillId,
   grantId,
   open,
   onOpenChange,
@@ -76,6 +78,10 @@ export function BillUploadDialog({
     }
 
     const formData = new FormData()
+    const values = new FormData(e.currentTarget as HTMLFormElement)
+    formData.append("title", String(values.get("title") ?? ""))
+    formData.append("description", String(values.get("description") ?? ""))
+    if (previousBillId) formData.append("previousBillId", previousBillId)
     formData.append("file", file)
     formData.append("billType", billType)
     if (billType === BillType.OTHER && customType) {
@@ -112,6 +118,8 @@ export function BillUploadDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          <label className="grid gap-2">Expenditure title<Input name="title" required maxLength={200}/></label>
+          <label className="grid gap-2">Description<Input name="description" maxLength={2000}/></label>
           <div className="space-y-2">
             <Label>Bill Type</Label>
             <Select
@@ -176,12 +184,12 @@ export function BillUploadDialog({
             <Input
               id="file"
               type="file"
-              accept=".pdf,.jpg,.jpeg,.png"
+              accept="application/pdf"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               required
             />
             <p className="text-xs text-muted-foreground">
-              Accepted formats: PDF, JPG, PNG. Max 10 MB.
+              PDF up to 10 MB.
             </p>
           </div>
 

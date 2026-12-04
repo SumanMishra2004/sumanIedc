@@ -1,4 +1,5 @@
-import { visibleChapterMappings } from '@/lib/research/chapter-queries'
+import { grantScope } from '@/lib/research/grant-access'
+import { visibleGrantOutputs } from '@/lib/research/grant-outputs'
 /**
  * DELETE /api/research/grant-in/[id]/mapping/[mappingId]
  *
@@ -22,6 +23,7 @@ export async function DELETE(
 ) {
   try {
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -33,7 +35,7 @@ export async function DELETE(
 
     // Verify mapping belongs to this grant
     const mapping = await prisma.grantInMapping.findFirst({
-      where: { id: mappingId, grantInId: grantId, ...visibleChapterMappings(userId, userRole) },
+      where: { id: mappingId, grantInId: grantId, AND: [visibleGrantOutputs(userId, userRole), { grantIn: { is: grantScope(userId, userRole) } }] },
     })
 
     if (!mapping) {
@@ -47,7 +49,7 @@ export async function DELETE(
         where: {
           grantInId: grantId,
           userId,
-          role: { in: [GrantInRole.FACULTY_PI, GrantInRole.FACULTY_COPI] },
+          role: GrantInRole.FACULTY_PI, verificationStatus: 'ACCEPTED',
         },
       })
       if (!piEntry) {
@@ -82,4 +84,20 @@ export async function DELETE(
     console.error('[GrantMapping DELETE]', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
+}
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string; mappingId: string }> }) {
+  const user = (await auth())?.user
+  if (!user?.id) return new Response(null, { status: 401 })
+  if (user.role !== 'EDITOR' && user.role !== 'SUPERADMIN') return new Response(null, { status: 403 })
+  const { id, mappingId } = await ctx.params
+  const body = await req.json()
+  if (!['VERIFIED','CORRECTION_REQUESTED'].includes(body.decision) || typeof body.comment !== 'string' || !body.comment.trim()) {
+    return Response.json({ error: 'Review decision and comment required' }, { status: 400 })
+  }
+  const mapping = await prisma.grantInMapping.findFirst({ where: { id: mappingId, grantInId: id,
+    AND: [visibleGrantOutputs(user.id,user.role), { grantIn: { is: grantScope(user.id,user.role,true) } }] } })
+  if (!mapping) return new Response(null, { status: 404 })
+  await prisma.auditLog.create({ data: { resourceId: id, resourceType: 'GrantIn', action: 'GRANT_MAPPING_REVIEW',
+    actorId: user.id, actorRole: user.role, reason: body.comment.trim(), newValue: { mappingId, decision: body.decision } } })
+  return new Response(null, { status: 204 })
 }

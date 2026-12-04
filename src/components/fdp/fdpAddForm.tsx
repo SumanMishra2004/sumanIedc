@@ -1,5 +1,7 @@
 "use client";
 
+import { IndividualOwnerPicker } from "@/components/IndividualOwnerPicker";
+import { useSession } from "next-auth/react";
 import { useState, useCallback } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -95,6 +97,9 @@ export default function FDPAddForm({
   onSuccess?: () => void;
   trigger?: React.ReactNode;
 }) {
+  const {data:session}=useSession();
+  const privileged=["ADMIN","SUPERADMIN"].includes(session?.user?.role??"");
+  const [owner,setOwner]=useState("");
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [keywordInput, setKeywordInput] = useState("");
@@ -154,6 +159,7 @@ export default function FDPAddForm({
       setIsSubmitting(true);
       try {
         const payload: CreateFDPInput = {
+          userId:owner||undefined,
           title: data.title,
           description: data.description || null,
           keywords: data.keywords || [],
@@ -184,7 +190,7 @@ export default function FDPAddForm({
         setIsSubmitting(false);
       }
     },
-    [onSuccess, resetForm]
+    [owner, onSuccess, resetForm]
   );
 
   const handleFormSubmit = useCallback(
@@ -257,6 +263,7 @@ export default function FDPAddForm({
                 className="px-6 sm:px-8 py-7 space-y-8"
                 noValidate
               >
+                {privileged && <IndividualOwnerPicker facultyOnly={true} value={owner} onChange={setOwner}/>}
                 {/* ① Basic Information */}
                 <section>
                   <SectionHeader

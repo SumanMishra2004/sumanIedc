@@ -47,13 +47,13 @@ const trendChartConfig: ChartConfig = {
   count: { label: "Certificates", color: "var(--chart-2)" },
 }
 
-export default function AdminCertificateStats() {
+export default function AdminCertificateStats({query=""}:{query?:string}) {
   const [stats, setStats] = useState<CertificateStatsResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const fetchStats = useCallback(async () => {
     setIsLoading(true)
-    const response = await getCertificateStats()
+    const response = await getCertificateStats(query)
     if (response.data) {
       setStats(response.data)
     } else if (response.error) {
@@ -62,7 +62,7 @@ export default function AdminCertificateStats() {
       })
     }
     setIsLoading(false)
-  }, [])
+  }, [query])
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -137,6 +137,8 @@ export default function AdminCertificateStats() {
 
   return (
     <div className="space-y-4">
+      <p>Completion date (UTC) · {stats.distinctRecipients} recipients · {stats.ownerRoles?.STUDENT} Student · {stats.ownerRoles?.FACULTY} Faculty</p>
+      <details><summary>Issuer totals</summary>{Object.entries(stats.issuers??{}).map(([name,count])=><p key={name}>{name} · {count}</p>)}</details>
       {/* Summary stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card) => (

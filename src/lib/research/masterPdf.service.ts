@@ -1,14 +1,14 @@
 import prisma from "@/lib/prisma";
-import { storage, ID } from "@/lib/appwrite";
+import { grantFileUrl, readGrantFile, removeGrantFile, storeGrantFile } from "./grant-file-storage";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { Buffer } from "buffer";
 
-const BUCKET_ID = process.env.NEXT_PUBLIC_APPWRITE_BUCKET_ID!;
+
 
 const fmt = (n: number) => {
   const formatted = new Intl.NumberFormat("en-IN", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(n);
   return `INR ${formatted}`;
 };
@@ -23,22 +23,20 @@ const BILL_TYPE_LABELS: Record<string, string> = {
 };
 
 export async function regenerateMasterPdf(grantId: string) {
-    if (!BUCKET_ID) throw new Error("Bucket ID not configured");
+
 
     // 1. Fetch Approved Bills
     const acceptedBills = await prisma.grantInBill.findMany({
         where: {
             grantInId: grantId,
-            billStatus: "ACCEPTED",
+            billStatus: { in: ["ACCEPTED", "PAID"] },
             isMasterPdf: false
         },
         include: {
-            user: true,
-            grantIn: true
+            user: { select: { name: true, email: true } },
+            grantIn: { select: { projectCode: true, amountGranted: true } }
         },
-        orderBy: {
-            billDate: 'asc'
-        }
+        orderBy: [{ billDate: 'asc' }, { id: 'asc' }]
     });
 
     // 2. Fetch Existing Master PDF
@@ -53,7 +51,7 @@ export async function regenerateMasterPdf(grantId: string) {
     if (acceptedBills.length === 0) {
         if (existingMaster) {
             try {
-                await storage.deleteFile(BUCKET_ID, existingMaster.fileId);
+                await removeGrantFile(existingMaster.storageBucketId, existingMaster.fileId);
             } catch (e) {
                 console.warn("Failed to delete master file from Appwrite:", e);
             }
@@ -68,7 +66,8 @@ export async function regenerateMasterPdf(grantId: string) {
     const helveticaBold = await masterDoc.embedFont(StandardFonts.HelveticaBold);
 
     // Pre-calculate page ranges and cache file data in memory
-    let currentPage = 1; // Cover page is Page 1
+    const indexRowsPerPage = 20;
+    let currentPage = Math.ceil(acceptedBills.length / indexRowsPerPage);
     const billPageRanges: Array<{
         bill: typeof acceptedBills[0];
         startPage: number;
@@ -88,8 +87,7 @@ export async function regenerateMasterPdf(grantId: string) {
         let isImage = false;
 
         try {
-            const fileViewUrl = storage.getFileView(BUCKET_ID, bill.fileId);
-            const response = await fetch(fileViewUrl.toString());
+            const response = await readGrantFile(bill.storageBucketId, bill.fileId);
             if (!response.ok) throw new Error(`Failed to fetch file: ${response.status}`);
             const arrayBuffer = await response.arrayBuffer();
             fileBytes = Buffer.from(arrayBuffer);
@@ -105,7 +103,7 @@ export async function regenerateMasterPdf(grantId: string) {
                 billPageCount = billDoc.getPageCount();
             }
         } catch (error) {
-            console.error(`Failed to pre-process bill ${bill.id}:`, error);
+            throw new Error(`Unable to read bill ${bill.id} for the master report`, { cause: error });
         }
 
         const startPage = currentPage + 1;
@@ -123,7 +121,7 @@ export async function regenerateMasterPdf(grantId: string) {
     }
 
     // Cover Page
-    const coverPage = masterDoc.addPage();
+    let coverPage = masterDoc.addPage();
     const { height } = coverPage.getSize();
     const projectCode = acceptedBills[0].grantIn.projectCode || "N/A";
     const totalAmount = acceptedBills.reduce((sum: number, b: any) => sum + (b.amount || 0), 0);
@@ -196,6 +194,11 @@ export async function regenerateMasterPdf(grantId: string) {
 
     // Draw rows
     for (let r = 0; r < billPageRanges.length; r++) {
+        if (r > 0 && r % indexRowsPerPage === 0) {
+            coverPage = masterDoc.addPage();
+            coverPage.drawText("Expense Index (continued)", { x: tableX, y: height - 50, font: helveticaBold });
+            currentY = height - 80;
+        }
         const item = billPageRanges[r];
         const { bill, startPage, endPage } = item;
 
@@ -336,49 +339,32 @@ export async function regenerateMasterPdf(grantId: string) {
 
     // 4. Upload New Master
     const fileObj = new File([pdfBuffer], `master_${grantId}_${Date.now()}.pdf`, { type: 'application/pdf' });
-    const newFile = await storage.createFile(BUCKET_ID, ID.unique(), fileObj);
-    const newFileUrl = await storage.getFileView(BUCKET_ID, newFile.$id);
+    const newFile = await storeGrantFile(fileObj);
+    const newFileUrl = grantFileUrl(grantId, newFile.fileId);
 
-    // 5. Update DB
+    // Serialize report replacement on the grant and discard a report if its source bills changed.
+    let previous: typeof existingMaster = null;
     try {
-        if (existingMaster) {
-            await prisma.grantInBill.update({
-                where: { id: existingMaster.id },
-                data: {
-                    fileId: newFile.$id,
-                    fileUrl: newFileUrl.toString(),
-                    billDate: new Date(), 
-                    billStatus: "ACCEPTED",
-                    updatedAt: new Date()
-                }
+        previous = await prisma.$transaction(async tx => {
+            await tx.grantIn.update({ where: { id: grantId }, data: { updatedAt: new Date() } });
+            const current = await tx.grantInBill.findMany({
+                where: { grantInId: grantId, isMasterPdf: false, billStatus: { in: ["ACCEPTED", "PAID"] } },
+                select: { id: true, fileId: true }, orderBy: [{ billDate: "asc" }, { id: "asc" }],
             });
-            
-            try {
-                await storage.deleteFile(BUCKET_ID, existingMaster.fileId);
-            } catch (e) {
-                console.warn("Failed to delete OLD master file, but new one is live:", e);
+            if (current.length !== acceptedBills.length || current.some((bill, index) =>
+                bill.id !== acceptedBills[index].id || bill.fileId !== acceptedBills[index].fileId)) {
+                throw new Error("Approved bills changed during report generation. Regenerate the report.");
             }
-
-        } else {
-            const masterUserId = acceptedBills[0].userId; 
-            
-            await prisma.grantInBill.create({
-                data: {
-                    grantInId: grantId,
-                    fileId: newFile.$id,
-                    fileUrl: newFileUrl.toString(),
-                    billStatus: "ACCEPTED",
-                    isMasterPdf: true,
-                    billDate: new Date(),
-                    userId: masterUserId,
-                    amount: null 
-                }
-            });
-        }
-
-    } catch (dbError) {
-        console.error("DB Update failed, deleting orphaned Appwrite file:", newFile.$id);
-        await storage.deleteFile(BUCKET_ID, newFile.$id).catch(e => console.error("Failed rollback:", e));
-        throw dbError;
+            const prior = await tx.grantInBill.findFirst({ where: { grantInId: grantId, isMasterPdf: true } });
+            const data = { ...newFile, fileUrl: newFileUrl, billDate: new Date() };
+            if (prior) await tx.grantInBill.update({ where: { id: prior.id }, data });
+            else await tx.grantInBill.create({ data: { ...data, grantInId: grantId, billStatus: "ACCEPTED",
+                isMasterPdf: true, userId: acceptedBills[0].userId } });
+            return prior;
+        });
+    } catch (error) {
+        await removeGrantFile(newFile.storageBucketId, newFile.fileId).catch(() => console.error("Failed to remove unused report", newFile.fileId));
+        throw error;
     }
+    if (previous) await removeGrantFile(previous.storageBucketId, previous.fileId).catch(() => console.error("Failed to remove replaced report", previous.id));
 }

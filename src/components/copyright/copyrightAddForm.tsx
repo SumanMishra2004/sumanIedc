@@ -54,7 +54,7 @@ const copyrightSchema = z.object({
     "APPROVED",
     "PUBLISHED",
   ]),
-  regNo: z.string().nullable().optional(),
+  regNo: z.string().trim().min(1, "Registration number is required"),
   registrationFees: z.number().nullable().optional(),
   reimbursement: z.number().nullable().optional(),
   isPublic: z.boolean(),

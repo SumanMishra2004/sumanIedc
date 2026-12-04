@@ -31,6 +31,7 @@ export async function GET(
     const guard = await requireEditor(req)
     if (!guard.ok) return guard.response
     const { id } = await params
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid event ID"},{status:400})
 
     const event = await prisma.event.findUnique({ where: { id } })
     if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
@@ -51,6 +52,7 @@ export async function PATCH(
     if (!guard.ok) return guard.response
     const { session } = guard
     const { id } = await params
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid event ID"},{status:400})
     const body = await req.json()
     const { role } = session.user
     const ip = await getClientIp(req)
@@ -74,6 +76,7 @@ export async function PATCH(
       }
     }
 
+    if (safeBody.registrationLink !== undefined && !/^https?:\/\//i.test(String(safeBody.registrationLink))) return NextResponse.json({error:"Use an HTTP or HTTPS registration URL"},{status:400})
     // Validate eventDate if provided
     if (safeBody.eventDate !== undefined) {
       const parsedDate = new Date(safeBody.eventDate as string)
@@ -85,35 +88,31 @@ export async function PATCH(
 
     // Validate registrationCost
     if (safeBody.registrationCost !== undefined && safeBody.registrationCost !== null) {
-      const cost = parseFloat(safeBody.registrationCost as string)
-      if (isNaN(cost) || cost < 0) {
+      const cost = Number(safeBody.registrationCost)
+      if (!Number.isFinite(cost) || cost < 0) {
         return NextResponse.json({ error: 'registrationCost must be a non-negative number' }, { status: 400 })
       }
       safeBody.registrationCost = cost
     }
 
-    const updated = await prisma.event.update({ where: { id }, data: safeBody })
-
-    // Audit status changes
-    if (newStatus && newStatus !== existing.eventStatus) {
-      const actionMap: Record<string, (typeof AuditActions)[keyof typeof AuditActions]> = {
-        PUBLISHED:  AuditActions.EVENT_PUBLISHED,
-        CANCELLED:  AuditActions.EVENT_CANCELLED,
-        ARCHIVED:   AuditActions.EVENT_ARCHIVED,
-      }
-      const action = actionMap[newStatus] ?? AuditActions.EVENT_CREATED
-
-      await writeAuditLog({
-        ...fromSession(session as { user: { id: string; email: string; role: string } }),
-        action,
-        resourceType: 'Event',
-        resourceId:   id,
-        oldValue:     { eventStatus: existing.eventStatus },
-        newValue:     { eventStatus: newStatus },
-        ipAddress:    ip,
-      })
-    }
-
+    if (newStatus === existing.eventStatus) return NextResponse.json({error:"Event already has this status"},{status:409})
+    if (newStatus === "ARCHIVED" && existing.eventStatus === "PUBLISHED" && existing.eventDate > new Date())
+      return NextResponse.json({error:"Cancel an upcoming event before archiving it"},{status:409})
+    const reason = typeof body.reason === "string" ? body.reason.trim() : ""
+    if ((newStatus === "CANCELLED" || newStatus === "DRAFT" || existing.eventStatus === "ARCHIVED" || existing.eventStatus==="CANCELLED" && newStatus==="PUBLISHED") && !reason)
+      return NextResponse.json({error:"Provide a reason"},{status:400})
+    if (body.expectedUpdatedAt && body.expectedUpdatedAt !== existing.updatedAt.toISOString())
+      return NextResponse.json({error:"Reload the updated event"},{status:409})
+    const updated = await prisma.$transaction(async tx => {
+      const change = await tx.event.updateMany({where:{id,updatedAt:existing.updatedAt},data:safeBody})
+      if (!change.count) return null
+      const event = await tx.event.findUniqueOrThrow({where:{id}})
+      await tx.auditLog.create({data:{actorId:session.user.id,actorRole:role,actorEmail:session.user.email,
+        resourceType:"Event",resourceId:id,action:newStatus ? "EVENT_"+newStatus : "EVENT_UPDATED",reason,ipAddress:ip,
+        oldValue:{name:existing.name,eventStatus:existing.eventStatus},newValue:{name:event.name,eventStatus:event.eventStatus}}})
+      return event
+    })
+    if (!updated) return NextResponse.json({error:"Event changed; reload and retry"},{status:409})
     return NextResponse.json({ event: updated })
   } catch (error) {
     console.error('[Event PATCH]', error)
@@ -130,11 +129,12 @@ export async function DELETE(
     const guard = await requireAdmin(req)
     if (!guard.ok) return guard.response
     const { id } = await params
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({error:"Invalid event ID"},{status:400})
 
     const existing = await prisma.event.findUnique({ where: { id } })
     if (!existing) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
 
-    await prisma.event.delete({ where: { id } })
+    await prisma.$transaction(async tx=>{await tx.event.delete({where:{id}}); await tx.auditLog.create({data:{actorId:guard.session.user.id,actorRole:guard.session.user.role,actorEmail:guard.session.user.email,action:"EVENT_DELETED",resourceType:"Event",resourceId:id,oldValue:{eventStatus:existing.eventStatus}}})})
     return NextResponse.json({ message: 'Event deleted successfully' })
   } catch (error) {
     console.error('[Event DELETE]', error)

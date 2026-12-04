@@ -1,4 +1,5 @@
-import { canLinkChapterToGrant, visibleChapterMappings } from '@/lib/research/chapter-queries'
+import { grantScope } from '@/lib/research/grant-access'
+import { outputId, canLinkOutput, visibleGrantOutputs } from '@/lib/research/grant-outputs'
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -15,6 +16,7 @@ export async function POST(
        1. Auth Check
     ---------------------------- */
     const session = await auth();
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user) {
       return NextResponse.json(
@@ -30,13 +32,13 @@ export async function POST(
        2. Grant Existence Check
     ---------------------------- */
     const grant = await prisma.grantIn.findUnique({
-      where: { id: grantId },
+      where: { ...grantScope(userId, userRole), id: grantId },
       include: {
         facultyAuthors: true,
       },
     });
 
-    if (!grant) {
+    if (!grant || (userRole === UserRole.ADMIN && grant.hideFromAdmin)) {
       return NextResponse.json(
         { message: "Grant not found." },
         { status: 404 }
@@ -48,11 +50,11 @@ export async function POST(
     ---------------------------- */
 
     // ✅ Admin can always add output
-    if (userRole !== UserRole.ADMIN) {
+    if (userRole !== UserRole.ADMIN && userRole !== UserRole.SUPERADMIN) {
 
       // Faculty must belong to this grant
       const isFacultyAuthor = grant.facultyAuthors.some(
-        (author) => author.userId === userId
+        (author) => author.userId === userId && author.role === GrantInRole.FACULTY_PI && author.verificationStatus === 'ACCEPTED'
       );
 
       if (!isFacultyAuthor) {
@@ -73,13 +75,10 @@ export async function POST(
 
     const { publicationType } = body;
 
-    if (publicationType === 'BOOKCHAPTER' || body.bookChapterId != null) {
-      if (publicationType !== 'BOOKCHAPTER' || [body.patentId, body.journalId, body.conferenceId, body.copyrightId].some(value => value != null)) {
-        return NextResponse.json({ message: 'Invalid chapter mapping' }, { status: 400 });
-      }
-      if (!(await canLinkChapterToGrant(userId, userRole, body.bookChapterId))) {
-        return NextResponse.json({ message: 'Chapter mapping is not permitted' }, { status: 403 });
-      }
+    const targetId = outputId(publicationType, body)
+    if (!targetId) return NextResponse.json({ message: "Supply exactly one matching research ID." }, { status: 400 })
+    if (!(await canLinkOutput(userId, userRole, publicationType, targetId))) {
+      return NextResponse.json({ message: "Cannot link this research output." }, { status: 403 })
     }
     if (!publicationType) {
       return NextResponse.json(
@@ -132,6 +131,7 @@ export async function PATCH(
        1. Auth Check
     ---------------------------- */
     const session = await auth();
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user) {
       return NextResponse.json(
@@ -157,13 +157,13 @@ export async function PATCH(
        3. Grant Existence Check
     ---------------------------- */
     const grant = await prisma.grantIn.findUnique({
-      where: { id: grantInId },
+      where: { ...grantScope(userId, userRole), id: grantInId },
       include: {
         facultyAuthors: true,
       },
     });
 
-    if (!grant) {
+    if (!grant || (userRole === UserRole.ADMIN && grant.hideFromAdmin)) {
       return NextResponse.json(
         { message: "Grant not found." },
         { status: 404 }
@@ -174,11 +174,11 @@ export async function PATCH(
        4. Permission Check
        Only ADMIN or PI Faculty
     ---------------------------- */
-    if (userRole !== UserRole.ADMIN) {
+    if (userRole !== UserRole.ADMIN && userRole !== UserRole.SUPERADMIN) {
       const isPI = grant.facultyAuthors.some(
         (author) =>
           author.userId === userId &&
-          author.role === GrantInRole.FACULTY_PI
+          author.verificationStatus === 'ACCEPTED' && author.role === GrantInRole.FACULTY_PI
       );
 
       if (!isPI) {
@@ -204,13 +204,10 @@ export async function PATCH(
       );
     }
 
-    if (publicationType === 'BOOKCHAPTER' || body.bookChapterId != null) {
-      if (publicationType !== 'BOOKCHAPTER' || [body.patentId, body.journalId, body.conferenceId, body.copyrightId].some(value => value != null)) {
-        return NextResponse.json({ message: 'Invalid chapter mapping' }, { status: 400 });
-      }
-      if (!(await canLinkChapterToGrant(userId, userRole, body.bookChapterId))) {
-        return NextResponse.json({ message: 'Chapter mapping is not permitted' }, { status: 403 });
-      }
+    const targetId = outputId(publicationType, body)
+    if (!targetId) return NextResponse.json({ message: "Supply exactly one matching research ID." }, { status: 400 })
+    if (!(await canLinkOutput(userId, userRole, publicationType, targetId))) {
+      return NextResponse.json({ message: "Cannot link this research output." }, { status: 403 })
     }
     if (!publicationType) {
       return NextResponse.json(
@@ -225,7 +222,7 @@ export async function PATCH(
     const existingMapping = await prisma.grantInMapping.findFirst({
       where: {
         id: mappingId,
-        ...visibleChapterMappings(userId, userRole),
+        ...visibleGrantOutputs(userId, userRole),
         grantInId: grantInId, // ✅ ensures correct ownership
       },
     });
@@ -281,6 +278,7 @@ export async function DELETE(
        1. Auth Check
     ---------------------------- */
     const session = await auth();
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user) {
       return NextResponse.json(
@@ -296,22 +294,22 @@ export async function DELETE(
        2. Only ADMIN or PI
     ---------------------------- */
     const grant = await prisma.grantIn.findUnique({
-      where: { id: grantInId },
+      where: { ...grantScope(userId, userRole), id: grantInId },
       include: { facultyAuthors: true },
     });
 
-    if (!grant) {
+    if (!grant || (userRole === UserRole.ADMIN && grant.hideFromAdmin)) {
       return NextResponse.json(
         { message: "Grant not found." },
         { status: 404 }
       );
     }
 
-    if (userRole !== UserRole.ADMIN) {
+    if (userRole !== UserRole.ADMIN && userRole !== UserRole.SUPERADMIN) {
       const isPI = grant.facultyAuthors.some(
         (author) =>
           author.userId === userId &&
-          author.role === GrantInRole.FACULTY_PI
+          author.verificationStatus === 'ACCEPTED' && author.role === GrantInRole.FACULTY_PI
       );
 
       if (!isPI) {
@@ -341,7 +339,7 @@ export async function DELETE(
     const mapping = await prisma.grantInMapping.findFirst({
       where: {
         id: mappingId,
-        ...visibleChapterMappings(userId, userRole),
+        ...visibleGrantOutputs(userId, userRole),
         grantInId: grantInId,
       },
     });

@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
     if (!includePast) {
       const today = new Date()
-      today.setHours(0, 0, 0, 0)
+      // Compare instants in UTC.
       where.eventDate = { gte: today }
     }
 

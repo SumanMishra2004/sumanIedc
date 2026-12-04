@@ -967,6 +967,7 @@ model Conference {
   conferencePublisher String?
   conferenceDate      DateTime?
   conferenceStatus    ConferenceStatus          @default(SUBMITTED)
+  updateComment       String?
   statusDate          DateTime?
   paperDoi            String?
   paperLink           String?
@@ -1005,6 +1006,11 @@ model ConferenceTeacherAuthor {
 model GrantIn {
   id                  String                 @id @default(auto()) @map("_id") @db.ObjectId
   projectCode         String?
+  createdById         String? @db.ObjectId
+  deletedAt           DateTime?
+  deletedById         String? @db.ObjectId
+  deletionReason      String?
+  officialDocuments   GrantInDocument[]
   grantInStatus       GrantInStatus          @default(APPLIED)
   applicationDate     DateTime?
   grantDate           DateTime?
@@ -1026,6 +1032,23 @@ model GrantIn {
 model GrantInBill {
   id             String     @id @default(auto()) @map("_id") @db.ObjectId
   fileId         String     @unique
+  storageBucketId String?
+  reviewedById   String? @db.ObjectId
+  reviewedAt     DateTime?
+  rejectionReason String?
+  paidById       String? @db.ObjectId
+  paidAt         DateTime?
+  previousBillId String? @db.ObjectId
+  title String?
+  description String?
+  stage GrantExpenditureStage?
+  piReviewedById String? @db.ObjectId
+  piReviewedAt DateTime?
+  forwardedById String? @db.ObjectId
+  forwardedAt DateTime?
+  paymentReference String?
+  comments GrantExpenditureComment[]
+  documentVersions GrantExpenditureDocumentVersion[]
   fileUrl        String?
   billType       BillType   @default(OTHER)
   customBillType String?
@@ -1041,6 +1064,60 @@ model GrantInBill {
   user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("grant_in_bills")
+}
+
+enum GrantExpenditureStage {
+  SUBMITTED
+  PI_REVIEW
+  PI_NEEDS_UPDATE
+  PI_VERIFIED
+  FORWARDED_TO_ADMIN
+  ADMIN_REVIEW
+  ADMIN_NEEDS_UPDATE
+  ACCEPTED
+  REJECTED
+  PAID
+}
+
+model GrantExpenditureComment {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+  billId String @db.ObjectId
+  bill GrantInBill @relation(fields: [billId], references: [id])
+  authorId String @db.ObjectId
+  authorRole UserRole
+  comment String
+  commentType String
+  createdAt DateTime @default(now())
+  @@index([billId, createdAt])
+  @@map("grant_expenditure_comments")
+}
+
+model GrantExpenditureDocumentVersion {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+  billId String @db.ObjectId
+  bill GrantInBill @relation(fields: [billId], references: [id])
+  fileId String @unique
+  storageBucketId String?
+  uploadedById String @db.ObjectId
+  versionNumber Int
+  changeReason String?
+  createdAt DateTime @default(now())
+  @@unique([billId, versionNumber])
+  @@map("grant_expenditure_document_versions")
+}
+
+model GrantInDocument {
+  id              String @id @default(auto()) @map("_id") @db.ObjectId
+  grantInId       String @db.ObjectId
+  grantIn         GrantIn @relation(fields: [grantInId], references: [id])
+  fileId          String @unique
+  storageBucketId String
+  uploadedById    String @db.ObjectId
+  version         Int
+  createdAt       DateTime @default(now())
+
+  @@unique([grantInId, version])
+  @@map("grant_in_documents")
 }
 
 model GrantInMapping {

@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/table"
 
 import { GrantInBill } from "@/types/grant-in"
-import { deleteBill } from "@/lib/research/grant-in"
+import { deleteBill, updateBillStatus } from "@/lib/research/grant-in"
 import { BillUploadDialog } from "./BillUploadDialog"
 import { BillStatusDialog } from "./BillStatusDialog"
 
@@ -61,21 +61,23 @@ export function BillsSection({
   onBillsChange,
 }: BillsSectionProps) {
   const [uploadOpen, setUploadOpen] = React.useState(false)
+  const [previousBillId, setPreviousBillId] = React.useState<string>()
   const [reviewBillId, setReviewBillId] = React.useState<string | null>(null)
   const [deletingId, setDeletingId] = React.useState<string | null>(null)
 
-  const isAdmin = userRole === UserRole.ADMIN
+  const [payingId, setPayingId] = React.useState<string | null>(null)
+  const isAdmin = userRole === UserRole.ADMIN || userRole === UserRole.SUPERADMIN
   const canUpload = isAdmin || isMember
-  const canReviewBills = isAdmin || isPiOrCoPi
+  const canReviewBills = isAdmin
   const canDownloadMaster = userRole !== UserRole.STUDENT
 
   const canDeleteBill = (bill: GrantInBill) => {
     const isUploader = bill.userId === currentUserId
     if (bill.billStatus === BillStatus.PENDING) {
-      return isUploader || canReviewBills
+      return isUploader && (userRole === UserRole.STUDENT || userRole === UserRole.FACULTY)
     }
     // ACCEPTED / PAID bills need higher auth
-    return canReviewBills
+    return false
   }
 
   const handleDelete = async (bill: GrantInBill) => {
@@ -118,7 +120,7 @@ export function BillsSection({
             </Button>
           )}
           {canUpload && (
-            <Button size="sm" onClick={() => setUploadOpen(true)}>
+            <Button size="sm" onClick={() => { setPreviousBillId(undefined); setUploadOpen(true) }}>
               <Upload className="mr-1 h-3.5 w-3.5" />
               Upload Bill
             </Button>
@@ -200,7 +202,7 @@ export function BillsSection({
                             </a>
                           </Button>
                         )}
-                        {canReviewBills &&
+                        {canReviewBills && bill.userId !== currentUserId &&
                           bill.billStatus === BillStatus.PENDING && (
                             <Button
                               variant="ghost"
@@ -211,6 +213,34 @@ export function BillsSection({
                               <ShieldCheck className="h-3.5 w-3.5 text-blue-500" />
                             </Button>
                           )}
+                        {isAdmin && bill.userId !== currentUserId && bill.billStatus === BillStatus.ACCEPTED && (
+                          <Button variant="outline" size="sm" disabled={payingId !== null} onClick={async () => {
+                            if (!confirm("Mark this accepted bill as paid?")) return
+                            setPayingId(bill.id)
+                            try {
+                              const result = await updateBillStatus(grantId, bill.id, "PAY")
+                              if (result.error) toast.error(result.error)
+                              else { toast.success("Bill marked as paid"); onBillsChange() }
+                            } finally { setPayingId(null) }
+                          }}>Mark paid</Button>
+                        )}
+                        {bill.billStatus === BillStatus.REJECTED && <span className="text-sm">{bill.rejectionReason}</span>}
+                        {userRole === UserRole.SUPERADMIN && bill.userId !== currentUserId && (bill.billStatus === BillStatus.ACCEPTED || bill.billStatus === BillStatus.REJECTED) &&
+                          <Button size="sm" variant="outline" onClick={async () => {
+                            const reason = window.prompt("Reason for reopening the financial review")?.trim()
+                            if (!reason) return
+                            const r = await fetch(`/api/research/grant-in/${grantId}/bills/${bill.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "REOPEN", reason }) })
+                            if (r.ok) onBillsChange(); else toast.error("Could not reopen this bill")
+                          }}>Reopen review</Button>}
+                        {bill.userId === currentUserId && bill.billStatus === BillStatus.REJECTED && canUpload &&
+                          <Button variant="outline" size="sm" onClick={() => { setPreviousBillId(bill.id); setUploadOpen(true) }}>Resubmit</Button>}
+                        {canDeleteBill(bill) && <Button variant="outline" size="sm" onClick={async () => {
+                          const amount = window.prompt("Correct pending bill amount", String(bill.amount ?? 0))?.trim()
+                          if (!amount) return
+                          const r = await fetch(`/api/research/grant-in/${grantId}/bills/${bill.id}`, {
+                            method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: Number(amount) }) })
+                          if (r.ok) onBillsChange(); else toast.error("Could not update this pending claim")
+                        }}>Edit amount</Button>}
                         {canDeleteBill(bill) && (
                           <Button
                             variant="ghost"
@@ -237,6 +267,7 @@ export function BillsSection({
       )}
 
       <BillUploadDialog
+        previousBillId={previousBillId}
         grantId={grantId}
         open={uploadOpen}
         onOpenChange={setUploadOpen}

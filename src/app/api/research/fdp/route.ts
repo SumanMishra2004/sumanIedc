@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { individualSession, managesIndividuals, individualFilters, IndividualFilterError } from "@/lib/research/individual-access";
 import prisma from "@/lib/prisma";
 import { UserRole, FDPStatus } from "@prisma/client";
 import { fdpSchema } from "@/lib/validations/fdp";
@@ -7,10 +7,12 @@ import { fdpSchema } from "@/lib/validations/fdp";
 // GET - List all FDPs
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
     
     // FDP is strictly for Faculty and Admin
-    if (!session?.user || (session.user.role !== "FACULTY" && session.user.role !== "ADMIN")) {
+    if (!session?.user || (session.user.role !== "FACULTY" && !managesIndividuals(session.user.role))) {
          return NextResponse.json(
             { error: "Unauthorized: only Faculty and Admins can access FDP records" },
             { status: 403 }
@@ -20,45 +22,10 @@ export async function GET(req: NextRequest) {
     const searchParams = req.nextUrl.searchParams;
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "10");
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>200) return NextResponse.json({error:"Invalid pagination"},{status:400});
     const skip = (page - 1) * limit;
 
-    const search = searchParams.get("search");
-    const fdpStatus = searchParams.get("fdpStatus") as FDPStatus | null;
-    const isPublic = searchParams.get("isPublic");
-
-    const where: any = {};
-    const userId = session.user.id;
-    
-    // Admin can see all, Faculty only see their own
-    if (session.user.role !== "ADMIN") {
-        where.userId = userId;
-    } else {
-        // Admin: filtering by specific user
-        const targetUserId = searchParams.get("userId");
-        if (targetUserId) {
-            where.userId = targetUserId;
-        }
-    }
-
-    if (search) {
-      where.OR = [
-        { title: { contains: search, mode: "insensitive" } },
-        { description: { contains: search, mode: "insensitive" } },
-        { topic: { contains: search, mode: "insensitive" } },
-        { organizedBy: { contains: search, mode: "insensitive" } },
-        { remark: { contains: search, mode: "insensitive" } },
-        { keywords: { has: search } }
-      ];
-    }
-
-    if (fdpStatus) {
-      where.fdpStatus = fdpStatus;
-    }
-
-    if (isPublic !== null && isPublic !== undefined) {
-      where.isPublic = isPublic === "true";
-    }
-
+    const where=individualFilters(req.nextUrl.searchParams,"fdp",session.user);
     const [fdps, total] = await Promise.all([
       prisma.fDP.findMany({
         where,
@@ -89,6 +56,7 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error) {
+    if(error instanceof IndividualFilterError)return NextResponse.json({error:error.message},{status:400});
     console.error("Error fetching FDPs:", error);
     return NextResponse.json(
       { error: "Internal server error" },
@@ -100,18 +68,24 @@ export async function GET(req: NextRequest) {
 // POST - Create a new FDP
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
 
     // Check auth and role
     if (!session?.user) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (session.user.role !== "FACULTY" && session.user.role !== "ADMIN") {
+    if (session.user.role !== "FACULTY" && !managesIndividuals(session.user.role)) {
         return NextResponse.json({ error: "Only Faculty can create FDP records" }, { status: 403 });
     }
 
     const body = await req.json();
+    const ownerId = managesIndividuals(session.user.role) ? body.userId : session.user.id;
+    if (typeof ownerId !== "string" || !/^[a-f0-9]{24}$/i.test(ownerId)) return NextResponse.json({error:"Select an eligible owner"},{status:400});
+    const owner = await prisma.user.findUnique({where:{id:ownerId},select:{role:true}});
+    if (!owner || !["FACULTY"].includes(owner.role)) return NextResponse.json({error:"Ineligible owner"},{status:400});
     const validation = fdpSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
@@ -134,7 +108,8 @@ export async function POST(req: NextRequest) {
       fdpStatus,
     } = validation.data;
 
-    const fdp = await prisma.fDP.create({
+    const fdp = await prisma.$transaction(async tx=>{
+      const record=await tx.fDP.create({
       data: {
         title,
         description,
@@ -146,11 +121,14 @@ export async function POST(req: NextRequest) {
         duration,
         remark,
         isPublic: isPublic ?? false,
-        fdpStatus: fdpStatus ?? FDPStatus.SUBMITTED,
-        userId: session.user.id,
+        fdpStatus: FDPStatus.SUBMITTED,
+        userId: ownerId,
       },
     });
 
+      await tx.auditLog.create({data:{actorId:session.user.id,actorEmail:session.user.email,actorRole:session.user.role,action:"FDP_SUBMITTED",resourceType:"FDP",resourceId:record.id,metadata:{ownerId}}})
+      return record
+    });
     return NextResponse.json(fdp, { status: 201 });
   } catch (error) {
     console.error("Error creating FDP:", error);
@@ -164,14 +142,10 @@ export async function POST(req: NextRequest) {
 // DELETE - Bulk delete FDPs
 export async function DELETE(request: Request) {
   try {
-    const session = await auth();
-
-    if (!session?.user || (session.user.role !== "FACULTY" && session.user.role !== "ADMIN")) {
-      return NextResponse.json(
-        { error: "Unauthorized - Faculty or Admin access required" },
-        { status: 403 }
-      );
-    }
+    const session = await individualSession();
+    if (!managesIndividuals(session?.user.role)) return NextResponse.json({error:"Administrative access required"},{status:403});
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
 
     const { ids } = await request.json();
 
@@ -182,14 +156,13 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const result = await prisma.fDP.deleteMany({
-      where: {
-        id: {
-          in: ids,
-        },
-      },
+    if(ids.length>500 || ids.some(id=>typeof id!=="string"||!/^[a-f0-9]{24}$/i.test(id))) return NextResponse.json({error:"Invalid record IDs"},{status:400});
+    const result=await prisma.$transaction(async tx=>{
+      const records=await tx.fDP.findMany({where:{id:{in:ids}},select:{id:true,userId:true}});
+      const deleted=await tx.fDP.deleteMany({where:{id:{in:ids}}});
+      if(records.length) await tx.auditLog.createMany({data:records.map(record=>({actorId:session.user.id,actorEmail:session.user.email,actorRole:session.user.role,resourceId:record.id,resourceType:"FDP",action:"FDP_DELETED",metadata:{ownerId:record.userId}}))});
+      return deleted;
     });
-
     return NextResponse.json({
       message: `Successfully deleted ${result.count} FDP(s)`,
       count: result.count,

@@ -1,13 +1,16 @@
+import { csvCell } from "@/lib/research/individual-access";
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { individualSession, managesIndividuals, individualFilters, IndividualFilterError } from "@/lib/research/individual-access";
 import prisma from "@/lib/prisma";
 
 
 // GET - Export certificates to CSV
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY","STUDENT"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
 
     if (!session?.user) {
       return NextResponse.json(
@@ -17,45 +20,7 @@ export async function GET(req: NextRequest) {
     }
 
     const searchParams = req.nextUrl.searchParams;
-    const search = searchParams.get("search");
-    const isPublic = searchParams.get("isPublic"); 
-    const targetUserId = searchParams.get("userId");
-
-    // Build where clause
-    const where: any = {};
-    const userId = session.user.id;
-    const userRole = session.user.role;
-
-    if (userRole === "ADMIN") {
-        if (targetUserId) where.userId = targetUserId;
-        if (isPublic !== null && isPublic !== undefined) where.isPublic = isPublic === "true";
-    } else {
-        // Regular user export logic
-        // 1. Export MY certificates
-        // 2. Or export visible public certificates?
-        // Usually "Export" implies exporting data I care about or manage. 
-        // Let's assume matches the List API logic: My Certs + Public Certs?
-        // Or strictly MY certs? 
-        // Let's stick to the List API logic for consistency.
-        
-        if (targetUserId && targetUserId !== userId) {
-             where.userId = targetUserId;
-             where.isPublic = true;
-        } else {
-            where.userId = userId;
-        }
-    }
-
-    if (search) {
-      where.OR = [
-        { title: { contains: search, mode: "insensitive" } },
-        { description: { contains: search, mode: "insensitive" } },
-        { offeredBy: { contains: search, mode: "insensitive" } },
-        { remark: { contains: search, mode: "insensitive" } },
-        { keywords: { has: search } }
-      ];
-    }
-
+    const where=individualFilters(req.nextUrl.searchParams,"certificate",session.user);
     const certificates = await prisma.certificate.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -91,19 +56,19 @@ export async function GET(req: NextRequest) {
       ...certificates.map((cert) => {
         return [
           cert.id,
-          `"${(cert.title || "").replace(/"/g, '""')}"`,
-          `"${(cert.description || "").replace(/"/g, '""')}"`,
-          `"${(cert.offeredBy || "").replace(/"/g, '""')}"`,
+          cert.title || "",
+          cert.description || "",
+          cert.offeredBy || "",
           cert.dateOfCompletion ? new Date(cert.dateOfCompletion).toISOString() : "",
-          `"${(cert.keywords || []).join("; ")}"`,
-          `"${(cert.remark || "").replace(/"/g, '""')}"`,
+          cert.keywords.join("; "),
+          cert.remark || "",
           cert.isPublic,
-          cert.documentUrl || "",
-          `"${(cert.user.name || "").replace(/"/g, '""')}"`,
+          cert.documentUrl?.startsWith("/api/research/certificate/evidence/") ? cert.documentUrl : "",
+          cert.user.name || "",
           cert.user.email || "",
           new Date(cert.createdAt).toISOString(),
           new Date(cert.updatedAt).toISOString()
-        ].join(",");
+        ].map(csvCell).join(",");
       }),
     ];
 
@@ -116,6 +81,7 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error) {
+    if(error instanceof IndividualFilterError)return NextResponse.json({error:error.message},{status:400});
     console.error("Error exporting certificates:", error);
     return NextResponse.json(
       { error: "Internal server error" },

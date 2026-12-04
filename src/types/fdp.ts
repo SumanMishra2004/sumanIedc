@@ -56,6 +56,7 @@ export interface FDPFilters {
 }
 
 export interface CreateFDPInput {
+  userId?:string
   title: string
   description?: string | null
   keywords?: string[]
@@ -71,6 +72,7 @@ export interface CreateFDPInput {
 }
 
 export interface UpdateFDPInput {
+  reason?:string; expectedUpdatedAt?:Date|string
   title?: string
   description?: string | null
   keywords?: string[]
@@ -86,6 +88,7 @@ export interface UpdateFDPInput {
 }
 
 export interface FDPStats {
+  missingParticipationDate?:number;organizers?:Record<string,number>
   total: number
   submitted: number
   underReview: number

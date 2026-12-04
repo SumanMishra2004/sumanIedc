@@ -1,3 +1,4 @@
+import { billScope, grantScope } from '@/lib/research/grant-access'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { UserRole } from '@prisma/client'
@@ -6,6 +7,7 @@ import { auth } from '@/lib/auth'
 export async function GET(req: NextRequest) {
   try {
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user?.email) {
       return NextResponse.json(
@@ -13,7 +15,7 @@ export async function GET(req: NextRequest) {
         { status: 401 }
       )
     }
-    
+
     // Get user with role
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
@@ -28,22 +30,8 @@ export async function GET(req: NextRequest) {
     }
 
     // Build filter based on user role
-    const roleFilter = user.role === UserRole.ADMIN 
-      ? { hideFromAdmin: false } 
-      : user.role === UserRole.FACULTY
-      ? {
-          OR: [
-           
-            { facultyAuthors: { some: { userId: user.id } } }
-          ]
-        }
-      : { // STUDENT
-          OR: [
-           
-            { studentAuthors: { some: { userId: user.id } } }
-          ]
-        }
-   
+    if (user.role === UserRole.EDITOR) return NextResponse.json({ error: 'Financial statistics are restricted' }, { status: 403 })
+    const roleFilter = grantScope(user.id, user.role)
     // Get counts by grant status
     const grantStatusCounts = await prisma.grantIn.groupBy({
       by: ['grantInStatus'],
@@ -54,29 +42,12 @@ export async function GET(req: NextRequest) {
     })
 
     // Get total counts
-    const [total, publicCount, privateCount] = await Promise.all([
-      prisma.grantIn.count({ where: roleFilter }),
-      prisma.grantIn.count({ 
-        where: user.role === UserRole.ADMIN 
-          ? { isPublic: true, hideFromAdmin: false }
-          : { 
-              AND: [
-                roleFilter,
-                { isPublic: true }
-              ]
-            }
-      }),
-      prisma.grantIn.count({ 
-        where: user.role === UserRole.ADMIN 
-          ? { isPublic: false, hideFromAdmin: false }
-          : { 
-              AND: [
-                roleFilter,
-                { isPublic: false }
-              ]
-            }
-      })
+    const [publicCount, privateCount] = await Promise.all([
+      prisma.grantIn.count({ where: { AND: [roleFilter, { isPublic: true }] } }),
+      prisma.grantIn.count({ where: { AND: [roleFilter, { isPublic: false }] } }),
     ])
+
+    const total = publicCount + privateCount
 
     // Get total financial stats
     const financials = await prisma.grantIn.aggregate({
@@ -91,9 +62,15 @@ export async function GET(req: NextRequest) {
       }
     })
 
+    const billCounts = await prisma.grantInBill.groupBy({ by: ['billStatus'], where: { AND: [billScope(user.id, user.role), { isMasterPdf: false }] },
+      _count: { id: true }, _sum: { amount: true } })
+    const paidAmount = billCounts.find(row => row.billStatus === "PAID")?._sum.amount ?? 0
+    const stages = await prisma.grantInBill.groupBy({ by: ['stage'], where: { AND: [billScope(user.id, user.role), { isMasterPdf: false }] }, _sum: { amount: true }, _count: { id: true } })
     return NextResponse.json({
       data: {
         total,
+        reviewStages: stages.filter(s => s.stage).map(s => ({ stage: s.stage, count: s._count.id, amount: s._sum.amount ?? 0 })),
+        billCounts: billCounts.map(row => ({ status: row.billStatus, count: row._count.id, amount: row._sum.amount ?? 0 })),
         publicCount,
         privateCount,
         grantStatusCounts: grantStatusCounts.map(s => ({
@@ -102,9 +79,9 @@ export async function GET(req: NextRequest) {
         })),
         financials: {
           totalAmountGranted: financials._sum.amountGranted || 0,
-          totalUsedAmount: financials._sum.usedAmount || 0,
+          totalUsedAmount: paidAmount,
           avgAmountGranted: financials._avg.amountGranted || 0,
-          avgUsedAmount: financials._avg.usedAmount || 0
+          avgUsedAmount: total ? paidAmount / total : 0
         }
       }
     })

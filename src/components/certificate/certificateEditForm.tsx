@@ -190,6 +190,7 @@ export default function CertificateEditForm({
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
 }) {
+  const [reason,setReason]=useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [certificate, setCertificate] = useState<Certificate | null>(null);
@@ -263,18 +264,9 @@ export default function CertificateEditForm({
       return;
     }
     setDocumentFile(file);
-    setUploadingDocument(true);
-    try {
-      const url = await uploadFile(file);
-      form.setValue("documentUrl", url, { shouldValidate: true });
-      toast.success("Document updated");
-    } catch {
-      toast.error("Document upload failed — please try again");
-      setDocumentFile(null);
-    } finally {
-      setUploadingDocument(false);
-      e.target.value = "";
-    }
+    form.setValue("documentUrl", file.name, {shouldValidate:true});
+    e.target.value="";
+
   }, [form]);
 
   const addKeyword = useCallback(() => {
@@ -305,12 +297,13 @@ export default function CertificateEditForm({
     try {
       const cleanedValues = {
         ...values,
-        documentUrl: values.documentUrl || undefined,
+        certificateStatus:undefined,updateComment:undefined,reason,expectedUpdatedAt:certificate?.updatedAt,
+        documentUrl: documentFile ? undefined : values.documentUrl || undefined,
         description: values.description || undefined,
         remark: values.remark || undefined,
         dateOfCompletion: new Date(values.dateOfCompletion).toISOString(),
       };
-      const response = await updateCertificate(certificateId, cleanedValues);
+      const response = await updateCertificate(certificateId, cleanedValues,documentFile);
       if (response.error) {
         toast.error(response.error);
         return;
@@ -399,6 +392,7 @@ export default function CertificateEditForm({
                   className="px-6 sm:px-8 py-7 space-y-8"
                   noValidate
                 >
+                  {certificate?.certificateStatus==="APPROVED" && <label>Reason for reopening<Input required value={reason} onChange={e=>setReason(e.target.value)}/></label>}
                   {/* Revision comment banner */}
                   {certificate?.updateComment && (
                     <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50/80 dark:bg-amber-950/30 dark:border-amber-800">

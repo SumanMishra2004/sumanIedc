@@ -47,13 +47,13 @@ const trendChartConfig: ChartConfig = {
   count: { label: "FDPs Completed", color: "var(--chart-2)" },
 }
 
-export default function AdminFDPStats() {
+export default function AdminFDPStats({query=""}:{query?:string}) {
   const [stats, setStats] = useState<FDPStatsResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const fetchStats = useCallback(async () => {
     setIsLoading(true)
-    const response = await getFDPStats()
+    const response = await getFDPStats(query)
     if (response.data) {
       setStats(response.data)
     } else if (response.error) {
@@ -62,7 +62,7 @@ export default function AdminFDPStats() {
       })
     }
     setIsLoading(false)
-  }, [])
+  }, [query])
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -139,6 +139,8 @@ export default function AdminFDPStats() {
 
   return (
     <div className="space-y-4">
+      <p>Participation start date (UTC) · {stats.missingParticipationDate} records without a start date</p>
+      <details><summary>Organizer totals</summary>{Object.entries(stats.organizers??{}).map(([name,count])=><p key={name}>{name} · {count}</p>)}</details>
       {/* Summary stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card) => (

@@ -55,7 +55,7 @@ export const certificateSchema = z.object({
   if (data.dateOfCompletion) {
     const compDate = new Date(data.dateOfCompletion)
     const now = new Date()
-    if (compDate.getTime() > now.getTime()) {
+    if (!Number.isFinite(compDate.getTime()) || compDate.getTime() > now.getTime()) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "Completion date cannot be in the future",

@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { individualSession, managesIndividuals, individualFilters, IndividualFilterError } from "@/lib/research/individual-access";
 import { FDPStatus } from "@prisma/client";
 
 // GET - Get statistics for FDPs
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
 
     if (!session?.user?.email) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -21,30 +23,26 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    if (user.role !== "FACULTY" && user.role !== "ADMIN") {
+    if (user.role !== "FACULTY" && !managesIndividuals(user.role)) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
-    const where: any = {};
-    if (user.role !== "ADMIN") {
-        where.userId = user.id;
-    }
-
+    const where=individualFilters(req.nextUrl.searchParams,"fdp",session.user);
     // Get counts
     const [total, submitted, underReview, approved, fdpsForTrends] = await Promise.all([
       prisma.fDP.count({ where }),
       prisma.fDP.count({
-        where: { ...where, fdpStatus: FDPStatus.SUBMITTED }
+        where: { AND:[where,{ fdpStatus: FDPStatus.SUBMITTED }] }
       }),
       prisma.fDP.count({
-        where: { ...where, fdpStatus: FDPStatus.UNDER_REVIEW }
+        where: { AND:[where,{ fdpStatus: FDPStatus.UNDER_REVIEW }] }
       }),
       prisma.fDP.count({
-        where: { ...where, fdpStatus: FDPStatus.APPROVED }
+        where: { AND:[where,{ fdpStatus: FDPStatus.APPROVED }] }
       }),
       prisma.fDP.findMany({
         where,
-        select: { startDate: true },
+        select: { startDate: true,organizedBy:true },
         orderBy: { startDate: "asc" },
       }),
     ]);
@@ -70,9 +68,12 @@ export async function GET(req: NextRequest) {
       underReview,
       approved,
       monthWiseCounts,
+      missingParticipationDate:fdpsForTrends.filter(f=>!f.startDate).length,
+      organizers:fdpsForTrends.reduce<Record<string,number>>((counts,f)=>{const key=f.organizedBy||"Unspecified";counts[key]=(counts[key]??0)+1;return counts},Object.create(null)),
     });
 
   } catch (error) {
+    if(error instanceof IndividualFilterError)return NextResponse.json({error:error.message},{status:400});
     console.error("Error fetching FDP stats:", error);
     return NextResponse.json(
       { error: "Internal server error" },

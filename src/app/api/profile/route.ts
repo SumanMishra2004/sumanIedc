@@ -185,7 +185,7 @@ export async function GET(req: NextRequest) {
       prisma.certificate.findMany({
         where: {
           userId: targetUserId,
-          ...(isOwnProfile ? {} : { isPublic: true }),
+          ...(isOwnProfile ? {} : { isPublic: true, certificateStatus:"APPROVED" as const }),
         },
         select: {
           id: true,
@@ -195,14 +195,14 @@ export async function GET(req: NextRequest) {
           offeredBy: true,
           dateOfCompletion: true,
           isPublic: true,
-          documentUrl: true,
+          documentUrl: false,
           createdAt: true,
         },
         orderBy: { createdAt: "desc" },
       }),
 
       // FDP (only for own profile or public)
-      prisma.fDP.findMany({
+      (isOwnProfile && user?.role === "FACULTY") ? prisma.fDP.findMany({
         where: { userId: targetUserId },
         select: {
           id: true,
@@ -217,7 +217,7 @@ export async function GET(req: NextRequest) {
           createdAt: true,
         },
         orderBy: { createdAt: "desc" },
-      }),
+      }) : Promise.resolve([]),
 
       // Achievements (only for own profile or if isPublic)
       prisma.achievement.findMany({

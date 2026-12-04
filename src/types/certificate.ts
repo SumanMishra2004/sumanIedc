@@ -58,6 +58,7 @@ export interface CertificateFilters {
 }
 
 export interface CreateCertificateInput {
+  userId?:string
   title: string
   description?: string | null
   keywords?: string[]
@@ -71,6 +72,7 @@ export interface CreateCertificateInput {
 }
 
 export interface UpdateCertificateInput {
+  reason?:string; expectedUpdatedAt?:Date|string
   title?: string
   description?: string | null
   keywords?: string[]
@@ -84,6 +86,7 @@ export interface UpdateCertificateInput {
 }
 
 export interface CertificateStats {
+  distinctRecipients?:number;ownerRoles?:Record<string,number>;issuers?:Record<string,number>
   total: number
   publicCount: number
   privateCount: number

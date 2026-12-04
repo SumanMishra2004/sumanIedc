@@ -283,7 +283,7 @@ function DetailHistory({ detail, refresh, actor, initialRequest }: { detail: Cha
   </section>
 }
 
-function DetailPanel({ actor, detail, refresh, initialRequest }: { actor: Actor; detail: ChapterDetail; refresh: () => void; initialRequest?: string }) {
+function DetailPanel({ actor, detail, refresh, onUpdated, initialRequest }: { actor: Actor; detail: ChapterDetail; refresh: () => void; onUpdated: (detail: ChapterDetail) => void; initialRequest?: string }) {
   const [form, setForm] = useState<'edit' | 'request' | null>(null)
   const [comment, setComment] = useState('')
   const [linkEmail, setLinkEmail] = useState('')
@@ -314,11 +314,13 @@ function DetailPanel({ actor, detail, refresh, initialRequest }: { actor: Actor;
     setStatus('')
     try {
       const revision = detail.revision
-      if (key === 'delete') await chapterFetch(endpoint, jsonChapter('DELETE', { revision, reason: comment.trim() }))
-      else await chapterFetch(endpoint + '/workflow', jsonChapter('POST', {
+      const updated = key === 'delete'
+        ? await chapterFetch<ChapterDetail>(endpoint, jsonChapter('DELETE', { revision, reason: comment.trim() }))
+        : await chapterFetch<ChapterDetail>(endpoint + '/workflow', jsonChapter('POST', {
         action: key, revision,
         ...(key === 'restore' ? { reason: comment.trim() } : /^(pi-|editorial-)/.test(key) ? { comment: comment.trim() || undefined } : {}),
       }))
+      onUpdated(updated.data)
       setComment('')
       toast.success('Chapter updated')
       refresh()
@@ -514,7 +516,7 @@ export default function ChapterWorkspace({ actor, staffPage, initialId, initialR
         </DialogHeader>
         <div className="scrollbar-gradient min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {detailError ? <p role="alert" className="text-sm text-destructive">{detailError} <Button variant="ghost" size="sm" onClick={invalidate}>Retry</Button></p>
-            : detail?.id === id ? <DetailPanel key={id + (requestId ?? '')} actor={actor} detail={detail} refresh={invalidate} initialRequest={requestId} />
+            : detail?.id === id ? <DetailPanel key={id + (requestId ?? '')} actor={actor} detail={detail} refresh={invalidate} onUpdated={setDetail} initialRequest={requestId} />
             : <p role="status" className="text-sm text-muted-foreground">Loading chapter details…</p>}
         </div>
       </DialogContent>

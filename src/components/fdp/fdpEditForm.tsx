@@ -98,6 +98,7 @@ export default function FDPEditForm({
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
 }) {
+  const [reason,setReason]=useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [fdp, setFdp] = useState<FDP | null>(null);
@@ -197,7 +198,8 @@ export default function FDPEditForm({
           duration: data.duration || null,
           remark: data.remark || null,
           isPublic: data.isPublic,
-          fdpStatus: data.fdpStatus,
+          reason,
+          expectedUpdatedAt:fdp?.updatedAt,
         };
 
         const response = await updateFDP(fdpId, payload);
@@ -216,7 +218,7 @@ export default function FDPEditForm({
         setIsSubmitting(false);
       }
     },
-    [fdpId, onSuccess, onOpenChange]
+    [fdp, reason, fdpId, onSuccess, onOpenChange]
   );
 
   const handleFormSubmit = useCallback(
@@ -285,6 +287,7 @@ export default function FDPEditForm({
                 className="px-6 sm:px-8 py-7 space-y-8"
                 noValidate
               >
+                  {fdp?.fdpStatus==="APPROVED" && <label>Reason for reopening<Input required value={reason} onChange={e=>setReason(e.target.value)}/></label>}
                 {/* Revision comment banner */}
                 {fdp?.updateComment && (
                   <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50/80 dark:bg-amber-950/30 dark:border-amber-800">

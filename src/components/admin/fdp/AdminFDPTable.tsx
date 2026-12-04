@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import FDPEditForm from "@/components/fdp/fdpEditForm"
+import AdminFDPStats from "./AdminFDPStats"
 import {
   MoreHorizontal,
   Search,
@@ -53,6 +55,7 @@ export default function AdminFDPTable({ onRefresh }: AdminFDPTableProps) {
   })
 
   const [selectedFDP, setSelectedFDP] = React.useState<FDP | null>(null)
+  const [editId,setEditId]=React.useState<string|null>(null)
   const [isDetailOpen, setIsDetailOpen] = React.useState(false)
 
   const loadData = React.useCallback(async () => {
@@ -160,6 +163,7 @@ export default function AdminFDPTable({ onRefresh }: AdminFDPTableProps) {
   }
 
   return (
+    <><AdminFDPStats query={new URLSearchParams(Object.entries({...filters,search:searchTerm}).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)] )).toString()}/>
     <Card className="border-none shadow-sm bg-card overflow-hidden">
       <CardHeader className="p-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -303,7 +307,8 @@ export default function AdminFDPTable({ onRefresh }: AdminFDPTableProps) {
                               View & Audit
                             </DropdownMenuItem>
 
-                            {fdp.fdpStatus !== "APPROVED" && (
+                            <DropdownMenuItem onClick={()=>setEditId(fdp.id)}>Edit record</DropdownMenuItem>
+                            {fdp.fdpStatus === "UNDER_REVIEW" && (
                               <DropdownMenuItem
                                 className="text-xs cursor-pointer"
                                 onClick={() => handleApprove(fdp.id)}
@@ -389,6 +394,6 @@ export default function AdminFDPTable({ onRefresh }: AdminFDPTableProps) {
           onRefresh?.()
         }}
       />
-    </Card>
+    </Card><FDPEditForm fdpId={editId} open={!!editId} onOpenChange={open=>{if(!open)setEditId(null)}} onSuccess={()=>{void loadData();onRefresh?.()}}/></>
   )
 }

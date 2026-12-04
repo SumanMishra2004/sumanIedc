@@ -78,9 +78,9 @@ export const getGrantInById = async (id: string): Promise<ApiResponse<{ grant: G
   }
 };
 
-export const deleteGrantIn = async (id: string): Promise<ApiResponse<void>> => {
+export const deleteGrantIn = async (id: string, reason?: string): Promise<ApiResponse<void>> => {
   try {
-    await axios.delete(`${API_BASE_URL}/${id}`);
+    await axios.delete(`${API_BASE_URL}/${id}`, { data: { reason } });
     return {};
   } catch (error) {
      return handleApiError(error);
@@ -108,12 +108,12 @@ export const uploadBill = async (
 export const updateBillStatus = async (
   grantId: string,
   billId: string,
-  action: "ACCEPT" | "REJECT"
+  action: "ACCEPT" | "REJECT" | "PAY", reason?: string
 ): Promise<ApiResponse<any>> => {
   try {
     const response = await axios.patch(
       `${API_BASE_URL}/${grantId}/bills/${billId}`,
-      { action }
+      { action, reason }
     );
     return { data: response.data };
   } catch (error) {
@@ -169,11 +169,11 @@ export const removeGrantOutput = async (
 };
 
 export const bulkDeleteGrantIns = async (
-  ids: string[]
+  ids: string[], reason?: string
 ): Promise<ApiResponse<{ count: number }>> => {
   try {
     const response = await axios.delete<{ message: string; count?: number }>(
-      `${API_BASE_URL}?grantIds=${ids.join(",")}`
+      `${API_BASE_URL}?grantIds=${ids.join(",")}`, { data: { reason } }
     );
     return { data: { count: ids.length } };
   } catch (error) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnFiltersState, type PaginationState } from '@tanstack/react-table'
 import { ArrowUpDown, BookOpen, Calendar, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Eye, ExternalLink, FileDown, LayoutGrid, List, ListFilter, Loader2, Search, Users } from 'lucide-react'
@@ -119,11 +119,12 @@ function SelectFilter({ label, value, onChange, options, placeholder }: {
   </label>
 }
 
-function ChapterFiltersDialog({ filters, fixed, allowDeleted, onApply, onClose }: {
+function ChapterFiltersDialog({ filters, fixed, allowDeleted, onApply, onClose, restoreFocus }: {
   filters: ColumnFiltersState
   fixed: Record<string, string>
   allowDeleted: boolean
   onApply: (filters: ColumnFiltersState) => void
+  restoreFocus: () => void
   onClose: () => void
 }) {
   const [draft, setDraft] = useState(filters)
@@ -134,7 +135,7 @@ function ChapterFiltersDialog({ filters, fixed, allowDeleted, onApply, onClose }
   const invalid = Boolean(value('from') && value('to') && value('from') > value('to'))
 
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col">
+    <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col" onCloseAutoFocus={event => { event.preventDefault(); restoreFocus() }}>
       <DialogHeader><DialogTitle className="flex items-center gap-2"><ListFilter className="size-5" />Filter chapters</DialogTitle><DialogDescription>Filters apply across all pages in the current view.</DialogDescription></DialogHeader>
       <form className="grid gap-4 overflow-y-auto" onSubmit={event => { event.preventDefault(); if (!invalid) onApply(draft) }}>
         {!fixed.state && <SelectFilter label="Publication status" value={value('state')} onChange={next => update('state', next)}
@@ -187,6 +188,7 @@ export default function ChapterTable({ role, initialView, refresh, onOpen, onCha
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState<'filter' | 'export' | 'delete' | null>(null)
+  const filterTrigger = useRef<HTMLButtonElement>(null)
   const [selection, setSelection] = useState<ChapterSummary[]>([])
   const [reason, setReason] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -411,7 +413,7 @@ export default function ChapterTable({ role, initialView, refresh, onOpen, onCha
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        {!requests && <Button variant="outline" size="sm" className={toolbarButton} onClick={() => setDialog('filter')}>
+        {!requests && <Button ref={filterTrigger} variant="outline" size="sm" className={toolbarButton} onClick={() => setDialog('filter')}>
           <ListFilter /> Filters{columnFilters.length > 0 && <Badge variant="secondary">{columnFilters.length}</Badge>}
         </Button>}
         <div className="flex items-center rounded-md border bg-background p-1 shadow-sm" role="group" aria-label="Chapter layout">
@@ -495,7 +497,7 @@ export default function ChapterTable({ role, initialView, refresh, onOpen, onCha
       </nav>
     </CardFooter>
 
-    {dialog === 'filter' && <ChapterFiltersDialog filters={columnFilters} fixed={viewFilters} allowDeleted={role === 'SUPERADMIN'} onClose={() => setDialog(null)}
+    {dialog === 'filter' && <ChapterFiltersDialog filters={columnFilters} fixed={viewFilters} allowDeleted={role === 'SUPERADMIN'} onClose={() => setDialog(null)} restoreFocus={() => filterTrigger.current?.focus()}
       onApply={filters => { table.setColumnFilters(filters); table.setPageIndex(0); setDialog(null) }} />}
     <Dialog open={dialog === 'export'} onOpenChange={open => { if (!open && !exporting) setDialog(null) }}>
       <DialogContent className="max-w-2xl" showCloseButton={!exporting}>

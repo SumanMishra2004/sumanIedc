@@ -1,4 +1,6 @@
-import { visibleChapterMappings } from '@/lib/research/chapter-queries'
+import { changeGrantArchive } from '@/lib/research/grant-archive'
+import { grantScope, billScope } from '@/lib/research/grant-access'
+import { visibleGrantOutputs } from '@/lib/research/grant-outputs'
 /**
  * GET    /api/research/grant-in/[id]
  * PATCH  /api/research/grant-in/[id]  — hardened: field allowlists, workflow validation, financial integrity
@@ -18,7 +20,7 @@ import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import { GrantInRole, GrantInStatus, UserRole } from '@prisma/client'
 import { GrantInPATCHRequestBodyData } from '@/types/grant-in'
-import { storage } from '@/lib/appwrite'
+import { grantFileUrl } from "@/lib/research/grant-file-storage"
 import {
   canApproveGrant,
   canCompleteGrant,
@@ -45,6 +47,7 @@ export async function GET(
   try {
     const { id } = await params
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user?.id) {
       return NextResponse.json({ message: 'Unauthorized. Please login.' }, { status: 401 })
@@ -53,28 +56,23 @@ export async function GET(
     const userId   = session.user.id
     const userRole = session.user.role
 
-    const whereClause: any = { id }
-
-    if (userRole === UserRole.FACULTY) {
-      whereClause.facultyAuthors = { some: { userId } }
-    } else if (userRole === UserRole.STUDENT) {
-      whereClause.studentAuthors = { some: { userId } }
-    } else if (userRole === UserRole.ADMIN) {
-      // ADMIN can see all grants (hideFromAdmin logic removed — admins should see everything)
+    const whereClause = { ...grantScope(userId, userRole, true), id }
+    if (userRole === UserRole.EDITOR) {
+      const grant = await prisma.grantIn.findFirst({ where: whereClause, select: { id: true, projectCode: true, grantInStatus: true,
+        publicationMappings: { where: visibleGrantOutputs(userId, userRole), select: { id: true, publicationType: true, journalId: true, bookChapterId: true, patentId: true, copyrightId: true, conferenceId: true } } } })
+      return grant ? NextResponse.json({ grant }) : NextResponse.json({ message: 'Grant not found' }, { status: 404 })
     }
-    // EDITOR/SUPERADMIN: no filter
-
     const grant = await prisma.grantIn.findFirst({
       where: whereClause,
       include: {
-        facultyAuthors: { include: { user: true } },
-        studentAuthors: { include: { user: true } },
-        bills:          { include: { user: true }, orderBy: { createdAt: 'desc' } },
+        facultyAuthors: { include: { user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } } } },
+        studentAuthors: { include: { user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } } } },
+        bills:          { where: billScope(userId, userRole), include: { user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } } }, orderBy: { createdAt: 'desc' } },
         publicationMappings: {
-          where: visibleChapterMappings(userId, userRole),
+          where: visibleGrantOutputs(userId, userRole),
           include: {
-            journal: true, conference: true,
-            patent: true, bookChapter: { select: { id: true, title: true, bookChapterStatus: true } }, copyright: true,
+            journal: { select: { id: true, title: true, journalStatus: true } }, conference: { select: { id: true, conferenceName: true, paperName: true, conferenceStatus: true } },
+            patent: { select: { id: true, title: true, patentStatus: true } }, bookChapter: { select: { id: true, title: true, bookChapterStatus: true } }, copyright: { select: { id: true, title: true, copyrightStatus: true } },
           },
         },
       },
@@ -84,7 +82,7 @@ export async function GET(
       return NextResponse.json({ message: 'Grant not found or you do not have permission to access it.' }, { status: 404 })
     }
 
-    return NextResponse.json({ grant }, { status: 200 })
+    return NextResponse.json({ grant: { ...grant, bills: grant.bills.filter(b => userRole !== UserRole.STUDENT || !b.isMasterPdf).map(b => ({ ...b, fileUrl: grantFileUrl(grant.id, b.fileId) })) } }, { status: 200 })
   } catch (error) {
     console.error('[Grant GET]', error)
     return NextResponse.json({ message: 'Internal server error' }, { status: 500 })
@@ -100,6 +98,7 @@ export async function PATCH(
   try {
     const { id } = await params
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user?.id) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 })
@@ -109,39 +108,31 @@ export async function PATCH(
     const userRole = session.user.role
     const ip       = await getClientIp(req)
 
-    if (userRole === UserRole.STUDENT) {
+    if (userRole === UserRole.STUDENT || userRole === UserRole.EDITOR) {
       return NextResponse.json({ message: 'Forbidden. Students cannot update grants.' }, { status: 403 })
     }
 
     const body = await req.json() as GrantInPATCHRequestBodyData
+    if ('usedAmount' in body || ('hideFromAdmin' in body && userRole !== UserRole.SUPERADMIN)) return NextResponse.json({ message: 'Protected grant field' }, { status: 403 })
 
     // ── 1. Fetch existing grant ─────────────────────────────────────────────
     const existingGrant = await prisma.grantIn.findUnique({
-      where: { id },
+      where: { ...grantScope(userId, userRole), id },
       include: { facultyAuthors: true, studentAuthors: true },
     })
 
-    if (!existingGrant) {
+    if (!existingGrant || (userRole === UserRole.ADMIN && existingGrant.hideFromAdmin)) {
       return NextResponse.json({ message: 'Grant not found.' }, { status: 404 })
     }
 
     // ── 2. Faculty PI/CoPI check ────────────────────────────────────────────
     if (userRole === UserRole.FACULTY) {
-      const facultyEntry = existingGrant.facultyAuthors.find((fa) => fa.userId === userId)
+      const facultyEntry = existingGrant.facultyAuthors.find((fa) => fa.userId === userId && fa.verificationStatus === "ACCEPTED")
       if (
         !facultyEntry ||
-        (facultyEntry.role !== GrantInRole.FACULTY_PI &&
-          facultyEntry.role !== GrantInRole.FACULTY_COPI)
+        facultyEntry.role !== GrantInRole.FACULTY_PI
       ) {
         return NextResponse.json({ message: 'Only PI or CoPI can update this Grant.' }, { status: 403 })
-      }
-    }
-
-    // EDITOR has no special grant management permissions — treat as FACULTY-level for team edits
-    if (userRole === UserRole.EDITOR) {
-      const facultyEntry = existingGrant.facultyAuthors.find((fa) => fa.userId === userId)
-      if (!facultyEntry) {
-        return NextResponse.json({ message: 'Forbidden — EDITOR must be a grant team member to edit.' }, { status: 403 })
       }
     }
 
@@ -208,18 +199,20 @@ export async function PATCH(
         return NextResponse.json({ message: 'Forbidden — cannot modify grant authors.' }, { status: 403 })
       }
 
-      const hasPI = (body.facultyAuthors as Array<{ role: GrantInRole }>).some(
-        (f) => f.role === GrantInRole.FACULTY_PI,
-      )
-      if (!hasPI) {
-        return NextResponse.json({ message: 'At least one FACULTY_PI must remain.' }, { status: 400 })
+      const principals = body.facultyAuthors.filter(f => f.role === GrantInRole.FACULTY_PI)
+      if (principals.length !== 1) return NextResponse.json({ message: 'Exactly one active PI is required' }, { status: 400 })
+      const previousPi = existingGrant.facultyAuthors.find(f => f.role === GrantInRole.FACULTY_PI && f.verificationStatus === "ACCEPTED")
+      if (principals[0].userId !== previousPi?.userId) {
+        if (!isAdminOrHigher(userRole)) return NextResponse.json({ message: 'Administrator approval required for PI reassignment' }, { status: 403 })
+        const reason = (body as { reason?: string }).reason
+        if (!reason?.trim()) return NextResponse.json({ message: 'PI reassignment reason required' }, { status: 400 })
+        if (existingGrant.facultyAuthors.some(f => f.userId === principals[0].userId && f.verificationStatus !== "ACCEPTED")) return NextResponse.json({ message: 'PI membership must be verified' }, { status: 409 })
       }
-
       if (userRole === UserRole.FACULTY) {
         const selfEntry = (body.facultyAuthors as Array<{ userId?: string; role: GrantInRole }>).find(
           (f) => f.userId === userId,
         )
-        if (!selfEntry) {
+        if (selfEntry?.role !== GrantInRole.FACULTY_PI) {
           return NextResponse.json({ message: 'PI/CoPI cannot remove themselves from the grant.' }, { status: 400 })
         }
       }
@@ -232,28 +225,36 @@ export async function PATCH(
     if (safeBody.grantDate)       updatePayload.grantDate       = new Date(safeBody.grantDate as string)
 
     if (body.facultyAuthors) {
+      const team = body.facultyAuthors as Array<{ userId: string; role: GrantInRole }>
+      const ids = team.map(member => member.userId)
+      if (ids.some(id => !/^[a-f\d]{24}$/i.test(id)) || team.some(member => !Object.values(GrantInRole).includes(member.role)) ||
+          await prisma.user.count({ where: { id: { in: ids }, role: { not: UserRole.STUDENT } } }) !== ids.length) {
+        return NextResponse.json({ message: 'Invalid or duplicate faculty member' }, { status: 400 })
+      }
       updatePayload.facultyAuthors = {
-        deleteMany: {},
-        create: (body.facultyAuthors as Array<{ userId: string; role: GrantInRole }>).map((f) => ({
-          userId: f.userId,
-          role:   f.role,
-        })),
+        deleteMany: { AND: [{ userId: { not: null } }, { userId: { notIn: ids } }] },
+        update: team.flatMap(f => existingGrant.facultyAuthors.filter(a => a.userId === f.userId && a.role !== f.role).map(a => ({ where: { id: a.id }, data: { role: f.role } }))),
+        create: team.filter(f => !existingGrant.facultyAuthors.some(a => a.userId === f.userId)).map(f => ({ userId: f.userId, role: f.role })),
       }
     }
-
     if (body.studentAuthors) {
-      updatePayload.studentAuthors = {
-        deleteMany: {},
-        create: (body.studentAuthors as Array<{ userId: string }>).map((s) => ({
-          userId: s.userId,
-        })),
+      const ids = (body.studentAuthors as Array<{ userId: string }>).map(s => s.userId)
+      if (ids.some(id => !/^[a-f\d]{24}$/i.test(id)) || await prisma.user.count({ where: { id: { in: ids }, role: UserRole.STUDENT } }) !== ids.length) {
+        return NextResponse.json({ message: 'Invalid or duplicate student member' }, { status: 400 })
       }
+      updatePayload.studentAuthors = { deleteMany: { userId: { notIn: ids } }, create: ids.filter(id => !existingGrant.studentAuthors.some(a => a.userId === id)).map(userId => ({ userId })) }
     }
-
-    const updatedGrant = await prisma.grantIn.update({
+    const updatedGrant = await prisma.$transaction(async tx => {
+      const changed = await tx.grantIn.update({
       where: { id },
       data:  updatePayload,
       include: { facultyAuthors: true, studentAuthors: true },
+    })
+      await tx.auditLog.create({ data: { resourceType: "GrantIn", resourceId: id, actorId: userId, actorRole: userRole,
+        action: body.facultyAuthors || body.studentAuthors ? "GRANT_TEAM_UPDATED" : "GRANT_UPDATED", reason: (body as { reason?: string }).reason,
+        oldValue: { members: existingGrant.facultyAuthors.map(a => ({ userId: a.userId, role: a.role })), amountGranted: existingGrant.amountGranted },
+        newValue: { members: changed.facultyAuthors.map(a => ({ userId: a.userId, role: a.role })), amountGranted: changed.amountGranted } } })
+      return changed
     })
 
     // ── 9. Audit log for status changes ─────────────────────────────────────
@@ -300,66 +301,9 @@ export async function PATCH(
 
 // ─── DELETE ───────────────────────────────────────────────────────────────────
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const session = await auth()
-    if (!session?.user?.id) {
-      return NextResponse.json({ message: 'Unauthorized. Please login.' }, { status: 401 })
-    }
-
-    const userId   = session.user.id
-    const userRole = session.user.role
-
-    if (userRole === UserRole.STUDENT) {
-      return NextResponse.json({ message: "Forbidden. Students can't delete grants." }, { status: 403 })
-    }
-
-    const { id } = await params
-
-    const grant = await prisma.grantIn.findFirst({
-      where: {
-        id,
-        ...(canViewAllResearch(userRole) ? {} : {
-          OR: [
-            { facultyAuthors: { some: { userId } } },
-            { studentAuthors: { some: { userId } } },
-          ],
-        }),
-      },
-      include: { facultyAuthors: true },
-    })
-
-    if (!grant) {
-      return NextResponse.json({ message: 'Grant not found or you do not have permission to delete it.' }, { status: 404 })
-    }
-
-    if (userRole === UserRole.FACULTY) {
-      const entry = grant.facultyAuthors.find((fa) => fa.userId === userId)
-      if (!entry || (entry.role !== GrantInRole.FACULTY_PI && entry.role !== GrantInRole.FACULTY_COPI)) {
-        return NextResponse.json({ message: 'Forbidden. Only PI or Co-PI can delete this grant.' }, { status: 403 })
-      }
-    }
-
-    // Delete associated bill files from storage
-    const bills = await prisma.grantInBill.findMany({
-      where: { grantInId: id }, select: { fileId: true },
-    })
-    const BUCKET_ID = process.env.NEXT_PUBLIC_APPWRITE_BUCKET_ID!
-    for (const bill of bills) {
-      if (bill.fileId) {
-        await storage.deleteFile(BUCKET_ID, bill.fileId).catch((e) =>
-          console.error(`Failed to delete bill file ${bill.fileId}`, e),
-        )
-      }
-    }
-
-    await prisma.grantIn.delete({ where: { id } })
-    return NextResponse.json({ message: 'Deleted grant successfully ✅' }, { status: 200 })
-  } catch (error) {
-    console.error('[Grant DELETE]', error)
-    return NextResponse.json({ message: 'Internal Server Error' }, { status: 500 })
-  }
+export async function DELETE(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return changeGrantArchive(req, [(await context.params).id])
+}
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return changeGrantArchive(req, [(await context.params).id], true)
 }

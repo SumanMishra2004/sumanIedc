@@ -13,6 +13,7 @@ import {
 import { CertificateStatus } from "@prisma/client"
 
 export interface CertificateFilterValues {
+  startDate?:string;endDate?:string;offeredBy?:string;ownerRole?:string
   certificateStatus?: CertificateStatus
   isPublic?: boolean
 }
@@ -40,6 +41,10 @@ export default function AdminCertificateFilters({
 
   return (
     <div className="flex flex-wrap items-center gap-3">
+      <label>From <input className="border rounded bg-background" type="date" value={filters.startDate??""} onChange={e=>onFilterChange("startDate",e.target.value)}/></label>
+      <label>Through <input className="border rounded bg-background" type="date" value={filters.endDate??""} onChange={e=>onFilterChange("endDate",e.target.value)}/></label>
+      <label>Issuer <input className="border rounded bg-background" value={filters.offeredBy??""} onChange={e=>onFilterChange("offeredBy",e.target.value)}/></label>
+      <label>Owner role <select className="border rounded bg-background" value={filters.ownerRole??""} onChange={e=>onFilterChange("ownerRole",e.target.value)}><option value="">All</option><option>FACULTY</option><option>STUDENT</option></select></label>
       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <Filter className="h-4 w-4" />
         <span>Filters</span>

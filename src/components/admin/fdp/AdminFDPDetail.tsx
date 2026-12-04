@@ -52,11 +52,11 @@ export default function AdminFDPDetail({
     setIsUpdating(true)
     try {
       const response = await updateFDP(fdp.id, {
-        fdpStatus: "APPROVED",
+        fdpStatus: fdp.fdpStatus === "SUBMITTED" ? "UNDER_REVIEW" : "APPROVED",
         updateComment: null
       })
       if (response.data) {
-        toast.success("FDP record successfully approved!")
+        toast.success("Review updated")
         onSuccess()
         onClose()
       } else {
@@ -243,7 +243,7 @@ export default function AdminFDPDetail({
             </div>
 
             {/* Feedback Box (Revision request) */}
-            {fdp.fdpStatus !== "APPROVED" && (
+            {fdp.fdpStatus === "UNDER_REVIEW" && (
               <div className="space-y-2 pt-2">
                 <h3 className="text-sm font-semibold text-foreground">Request Corrections</h3>
                 <Textarea
@@ -276,7 +276,7 @@ export default function AdminFDPDetail({
               disabled={isUpdating}
             >
               <ShieldCheck className="h-4 w-4 mr-2" />
-              Approve FDP Record
+              {fdp.fdpStatus === "SUBMITTED" ? "Start review" : "Approve"}
             </Button>
           )}
 

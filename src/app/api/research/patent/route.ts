@@ -35,24 +35,27 @@ export async function GET(req: NextRequest) {
     // Build where clause
     const where: any = {}
 
+    const accessScope: typeof where = {}
     // Access control based on role
     if (!session) {
-      where.isPublic = true
+      accessScope.isPublic = true
     } else if (canViewAllResearch(session.user.role)) {
       // EDITOR / ADMIN / SUPERADMIN — no filter
     } else if (session.user.role === UserRole.FACULTY) {
-      where.OR = [
+      accessScope.OR = [
         { isPublic: true },
         { facultyAuthors: { some: { userId: session.user.id } } }
       ]
     } else {
       // STUDENT
-      where.OR = [
+      accessScope.OR = [
         { isPublic: true },
         { studentAuthors: { some: { userId: session.user.id } } }
       ]
     }
     
+
+    where.AND = [accessScope]
 
     // Apply filters
     if (patentStatus) {
@@ -161,6 +164,11 @@ export async function POST(request: Request) {
 
     // Validate using Zod schema
     const body = await request.json()
+    if (session.user.role === UserRole.STUDENT || session.user.role === UserRole.FACULTY) {
+      body.patentStatus = 'SUBMITTED'
+      body.teacherStatus = 'UPLOADED'
+      body.isPublic = false
+    }
     const validation = patentSchema.safeParse(body)
     if (!validation.success) {
       return NextResponse.json(
@@ -331,6 +339,7 @@ export async function DELETE(request: Request) {
     // Delete patents (cascade will handle authors)
     const result = await prisma.patent.deleteMany({
       where: {
+        ...(session.user.role === UserRole.FACULTY ? { facultyAuthors: { some: { userId: session.user.id } } } : {}),
         id: {
           in: ids
         }

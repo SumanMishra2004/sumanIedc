@@ -1,4 +1,5 @@
-import { canLinkChapterToGrant, visibleChapterMappings } from '@/lib/research/chapter-queries'
+import { grantScope } from '@/lib/research/grant-access'
+import { canLinkOutput, visibleGrantOutputs } from '@/lib/research/grant-outputs'
 /**
  * POST   /api/research/grant-in/[id]/mapping  — create a grant→publication mapping
  * GET    /api/research/grant-in/[id]/mapping  — list all mappings for this grant
@@ -54,7 +55,7 @@ async function isGrantPIOrCoPI(userId: string, grantId: string): Promise<boolean
     where: {
       grantInId: grantId,
       userId,
-      role: { in: [GrantInRole.FACULTY_PI, GrantInRole.FACULTY_COPI] },
+      role: GrantInRole.FACULTY_PI, verificationStatus: 'ACCEPTED',
     },
   })
   return !!entry
@@ -68,45 +69,6 @@ async function isGrantStudentMember(userId: string, grantId: string): Promise<bo
   return !!entry
 }
 
-/**
- * Verifies the caller has a legitimate relationship with the publication.
- * ADMIN+ can map any publication. Others must be listed as an author.
- */
-async function userHasPublicationRelationship(
-  userId: string,
-  role: string,
-  publicationType: PublicationType,
-  publicationId: string,
-): Promise<boolean> {
-  if (publicationType === PublicationType.BOOKCHAPTER) return canLinkChapterToGrant(userId, role, publicationId)
-  if (isAdminOrHigher(role)) return true
-
-  switch (publicationType) {
-    case PublicationType.JOURNAL: {
-      const sa = await prisma.journalStudentAuthor.findFirst({ where: { journalId: publicationId, userId } })
-      const fa = await prisma.journalTeacherAuthor.findFirst({ where: { journalId: publicationId, userId } })
-      return !!(sa || fa)
-    }
-    case PublicationType.CONFERENCE: {
-      const sa = await prisma.conferenceStudentAuthor.findFirst({ where: { conferenceId: publicationId, userId } })
-      const fa = await prisma.conferenceTeacherAuthor.findFirst({ where: { conferenceId: publicationId, userId } })
-      return !!(sa || fa)
-    }
-    case PublicationType.PATENT: {
-      const sa = await prisma.patentStudentAuthor.findFirst({ where: { patentId: publicationId, userId } })
-      const fa = await prisma.patentTeacherAuthor.findFirst({ where: { patentId: publicationId, userId } })
-      return !!(sa || fa)
-    }
-    case PublicationType.COPYRIGHT: {
-      const sa = await prisma.copyrightStudentAuthor.findFirst({ where: { copyrightId: publicationId, userId } })
-      const fa = await prisma.copyrightTeacherAuthor.findFirst({ where: { copyrightId: publicationId, userId } })
-      return !!(sa || fa)
-    }
-    default:
-      return false
-  }
-}
-
 // ─── GET — list mappings for this grant ───────────────────────────────────────
 
 export async function GET(
@@ -115,6 +77,7 @@ export async function GET(
 ) {
   try {
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -124,17 +87,13 @@ export async function GET(
     const userRole = session.user.role
 
     // Verify the grant exists and the caller has access
-    const isMember =
-      isAdminOrHigher(userRole) ||
-      (await isGrantPIOrCoPI(userId, grantId)) ||
-      (await isGrantStudentMember(userId, grantId))
-
+    const isMember = await prisma.grantIn.findFirst({ where: { ...grantScope(userId, userRole, true), id: grantId }, select: { id: true } })
     if (!isMember) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
 
     const mappings = await prisma.grantInMapping.findMany({
-      where: { grantInId: grantId, ...visibleChapterMappings(userId, userRole) },
+      where: { grantInId: grantId, ...visibleGrantOutputs(userId, userRole) },
       include: {
         journal:     { select: { id: true, title: true, journalStatus: true,
                         journalDetails: { select: { journalName: true } } } },
@@ -161,6 +120,7 @@ export async function POST(
 ) {
   try {
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -177,7 +137,7 @@ export async function POST(
     }
 
     // ── Input validation ──────────────────────────────────────────────────────
-    if (!publicationType || !publicationId) {
+    if (!publicationType || typeof publicationId !== "string" || !/^[a-f\d]{24}$/i.test(publicationId)) {
       return NextResponse.json(
         { error: 'publicationType and publicationId are required' },
         { status: 400 },
@@ -198,7 +158,7 @@ export async function POST(
 
     // ── 1. Verify grant exists ────────────────────────────────────────────────
     const grant = await prisma.grantIn.findUnique({
-      where: { id: grantId },
+      where: { ...grantScope(userId, userRole), id: grantId },
       select: { id: true, projectCode: true, grantInStatus: true },
     })
 
@@ -233,7 +193,7 @@ export async function POST(
     }
 
     // ── 4. Caller must have a legitimate relationship with the publication ─────
-    const hasRelationship = await userHasPublicationRelationship(userId, userRole, pubType, publicationId)
+    const hasRelationship = await canLinkOutput(userId, userRole, pubType, publicationId)
     if (!hasRelationship) {
       return NextResponse.json(
         { error: 'You must be an author on the publication to map it to a grant' },

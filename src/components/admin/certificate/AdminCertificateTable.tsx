@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import CertificateEditForm from "@/components/certificate/certificateEditForm"
+import AdminCertificateStats from "./AdminCertificateStats"
 import {
   MoreHorizontal,
   Search,
@@ -53,6 +55,7 @@ export default function AdminCertificateTable({ onRefresh }: AdminCertificateTab
   })
 
   const [selectedCertificate, setSelectedCertificate] = React.useState<Certificate | null>(null)
+  const [editId,setEditId]=React.useState<string|null>(null)
   const [isDetailOpen, setIsDetailOpen] = React.useState(false)
 
   const loadData = React.useCallback(async () => {
@@ -160,6 +163,7 @@ export default function AdminCertificateTable({ onRefresh }: AdminCertificateTab
   }
 
   return (
+    <><AdminCertificateStats query={new URLSearchParams(Object.entries({...filters,search:searchTerm}).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)] )).toString()}/>
     <Card className="border-none shadow-sm bg-card overflow-hidden">
       <CardHeader className="p-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -292,7 +296,8 @@ export default function AdminCertificateTable({ onRefresh }: AdminCertificateTab
                               View & Audit
                             </DropdownMenuItem>
 
-                            {certificate.certificateStatus !== "APPROVED" && (
+                            <DropdownMenuItem onClick={()=>setEditId(certificate.id)}>Edit record</DropdownMenuItem>
+                            {certificate.certificateStatus === "UNDER_REVIEW" && (
                               <DropdownMenuItem
                                 className="text-xs cursor-pointer"
                                 onClick={() => handleApprove(certificate.id)}
@@ -378,6 +383,6 @@ export default function AdminCertificateTable({ onRefresh }: AdminCertificateTab
           onRefresh?.()
         }}
       />
-    </Card>
+    </Card><CertificateEditForm certificateId={editId} open={!!editId} onOpenChange={open=>{if(!open)setEditId(null)}} onSuccess={()=>{void loadData();onRefresh?.()}}/></>
   )
 }

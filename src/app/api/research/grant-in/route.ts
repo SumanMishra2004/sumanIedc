@@ -1,10 +1,12 @@
+import { changeGrantArchive } from '@/lib/research/grant-archive'
+import { grantScope, billScope } from '@/lib/research/grant-access'
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { GrantInRole, GrantInStatus, UserRole } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { GrantInPOSTRequestBodyData } from "@/types/grant-in";
 import { revalidateTag } from "next/cache";
-import { storage } from "@/lib/appwrite";
+import { grantFileUrl } from "@/lib/research/grant-file-storage"
 import { notifyGrantApplied } from "@/lib/research/grantNotifications";
 import { canViewAllResearch, isFacultyOrHigher } from "@/lib/auth/permissions";
 
@@ -16,6 +18,7 @@ import { canViewAllResearch, isFacultyOrHigher } from "@/lib/auth/permissions";
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
     console.log("GrantIn POST Session:", session);
     /* ----------------------------
        1. Auth Check
@@ -29,7 +32,7 @@ export async function POST(req: NextRequest) {
 
     const userId = session.user.id;
     const userRole = session.user.role;
-    if (userRole === UserRole.STUDENT) {
+    if (userRole === UserRole.STUDENT || userRole === UserRole.EDITOR) {
   return NextResponse.json({ message: "Students cannot create grants." }, { status: 403 })
 }
     // EDITOR / ADMIN / SUPERADMIN have no special grant-creation restrictions beyond the PI check below
@@ -38,6 +41,11 @@ export async function POST(req: NextRequest) {
     ----------------------------- */
     const body: GrantInPOSTRequestBodyData = await req.json();
 
+    if (userRole === UserRole.FACULTY) {
+      const others = (body.facultyAuthors ?? []).filter(person => person.teacherId !== userId)
+      if (others.some(person => person.role === GrantInRole.FACULTY_PI)) return NextResponse.json({ message: 'The creator must be the only PI' }, { status: 400 });
+      body.facultyAuthors = [{ teacherId: userId, role: GrantInRole.FACULTY_PI }, ...others];
+    }
     const {
       projectCode,
       applicationDate,
@@ -70,7 +78,7 @@ export async function POST(req: NextRequest) {
     /* ----------------------------
        4. Must Have One PI Always
     ----------------------------- */
-    const hasPI = facultyAuthors.some((f) => f.role === GrantInRole.FACULTY_PI);
+    const hasPI = facultyAuthors.filter((f) => f.role === GrantInRole.FACULTY_PI).length === 1;
 
     if (!hasPI) {
       return NextResponse.json(
@@ -83,7 +91,7 @@ export async function POST(req: NextRequest) {
        5. FACULTY User Rule:
           Faculty must be PI or CoPI
     ----------------------------- */
-    if (userRole === UserRole.FACULTY || userRole === UserRole.EDITOR) {
+    if (userRole === UserRole.FACULTY) {
       const sessionFacultyEntry = facultyAuthors.find(
         (f) => f.teacherId === userId,
       );
@@ -99,8 +107,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (
-        sessionFacultyEntry.role !== GrantInRole.FACULTY_PI &&
-        sessionFacultyEntry.role !== GrantInRole.FACULTY_COPI
+        sessionFacultyEntry.role !== GrantInRole.FACULTY_PI
       ) {
         return NextResponse.json(
           {
@@ -175,6 +182,9 @@ export async function POST(req: NextRequest) {
     /* ----------------------------
        9. Duplicate Prevention
     ----------------------------- */
+    if (usedAmount != null && usedAmount !== 0) return NextResponse.json({ message: 'Used amount is calculated from paid claims' }, { status: 400 });
+    const studentIds = studentAuthors?.map(member => member.studentId) ?? [];
+    if (studentIds.some(id => !/^[a-f\d]{24}$/i.test(id)) || await prisma.user.count({ where: { id: { in: studentIds }, role: UserRole.STUDENT } }) !== studentIds.length) return NextResponse.json({ message: 'Invalid or duplicate student' }, { status: 400 });
     const facultyIds = facultyAuthors.map((f) => f.teacherId);
     if (new Set(facultyIds).size !== facultyIds.length) {
       return NextResponse.json(
@@ -211,10 +221,11 @@ export async function POST(req: NextRequest) {
         durationOfProject: durationOfProject ?? null,
 
         amountGranted: amountGranted ?? null,
-        usedAmount: usedAmount ?? null,
+        usedAmount: 0,
 
         isPublic: isPublic ?? false,
-        hideFromAdmin: body.hideFromAdmin ?? false,
+        createdById: session.user.id,
+        hideFromAdmin: userRole === UserRole.SUPERADMIN && !!body.hideFromAdmin,
 
         facultyAuthors: {
           create: facultyAuthors.map((f) => ({
@@ -233,12 +244,12 @@ export async function POST(req: NextRequest) {
       include: {
         facultyAuthors: {
           include: {
-            user: true,
+            user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } },
           },
         },
         studentAuthors: {
           include: {
-            user: true,
+            user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } },
           },
         },
       },
@@ -298,6 +309,7 @@ interface GrantInGETQueryParams {
 export async function GET(req: NextRequest) {
   try {
     const session = await auth();
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
     if (!session?.user?.id) {
       return NextResponse.json(
         { message: "Unauthorized. Please login." },
@@ -327,31 +339,7 @@ export async function GET(req: NextRequest) {
       usedAmountMin: searchParams.get("usedAmountMin") ?? undefined,
       usedAmountMax: searchParams.get("usedAmountMax") ?? undefined,
     };
-    const whereClause: any = {};
-    if (userRole === UserRole.FACULTY || userRole === UserRole.EDITOR) {
-      whereClause.facultyAuthors = {
-        some: {
-          userId: userId,
-        },
-      };
-    }
-
-    if (userRole === UserRole.STUDENT) {
-      whereClause.studentAuthors = {
-        some: {
-          userId: userId,
-        },
-      };
-    }
-
-    if (canViewAllResearch(userRole)) {
-      // EDITOR/ADMIN/SUPERADMIN see all (no author filter)
-      // but ADMIN specifically hides hideFromAdmin records
-      if (userRole === UserRole.ADMIN || userRole === UserRole.SUPERADMIN) {
-        whereClause.hideFromAdmin = false;
-      }
-    }
-
+    const whereClause: any = { AND: [grantScope(userId, userRole, true)] };
     if (queryParams.projectCode) {
       whereClause.projectCode = {
         contains: queryParams.projectCode,
@@ -412,22 +400,26 @@ export async function GET(req: NextRequest) {
     }
 
 
+    if (userRole === UserRole.EDITOR) {
+      const grants = await prisma.grantIn.findMany({ where: whereClause, select: { id: true, projectCode: true, grantInStatus: true, isPublic: true } })
+      return NextResponse.json({ grants })
+    }
     const grants = await prisma.grantIn.findMany({
       where: whereClause,
       include: {
         facultyAuthors: {
           include: {
-            user: true,
+            user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } },
           },
         },
         studentAuthors: {
           include: {
-            user: true,
+            user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } },
           },
         },
-        bills: {
+        bills: { where: billScope(userId, userRole),
           include: {
-            user: true,
+            user: { select: { id: true, name: true, email: true, image: true, department: true, role: true } },
           },
           orderBy: {
             createdAt: "desc",
@@ -436,7 +428,7 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({grants}, { status: 200 });
+    return NextResponse.json({ grants: grants.map(grant => ({ ...grant, bills: grant.bills.filter(b => userRole !== UserRole.STUDENT || !b.isMasterPdf).map(b => ({ ...b, fileUrl: grantFileUrl(grant.id, b.fileId) })) })) }, { status: 200 });
 
 
 
@@ -454,123 +446,5 @@ export async function GET(req: NextRequest) {
 
 
 export async function DELETE(req: NextRequest) {
-  try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { message: "Unauthorized. Please login." },
-        { status: 401 },
-      );
-    }
-    if(session.user.role === UserRole.STUDENT){
-      return NextResponse.json(
-        { message: "Forbidden. Student can't delete grants." },
-        { status: 403 },
-      );
-    }
-    const userRole = session.user.role;
-    const { searchParams } = new URL(req.url);
-    const grantIds = searchParams.get("grantIds");
-    if (!grantIds) {
-      return NextResponse.json(
-        { message: "grantIds query parameter is required." },
-        { status: 400 },
-      );
-    }
-    const grantIdArray = grantIds.split(",").map((id) => id.trim());
-    //check if all grantIds present or not and the session user if not admin should be author of all grants
-    const grantsToDelete = await prisma.grantIn.findMany({
-      where: {
-        id: { in: grantIdArray },
-        ...(canViewAllResearch(session.user.role) ? {} : {
-          OR: [
-            { facultyAuthors: { some: { userId: session.user.id } } },
-            { studentAuthors: { some: { userId: session.user.id } } },
-          ],
-        }),
-
-      },
-      include: {
-        facultyAuthors: true,
-      },
-    });
-    if (grantsToDelete.length !== grantIdArray.length) {
-      return NextResponse.json(
-        { message: "Some grants not found or you don't have permission to delete them." },
-        { status: 404 },
-      );
-    }
-    if (userRole === UserRole.FACULTY || userRole === UserRole.EDITOR) {
-      const allAllowed = grantsToDelete.every((grant) => {
-        const facultyEntry = grant.facultyAuthors.find(
-          (fa) => fa.userId === session.user.id,
-        );
-
-        return (
-          facultyEntry &&
-          (facultyEntry.role === GrantInRole.FACULTY_PI ||
-            facultyEntry.role === GrantInRole.FACULTY_COPI)
-        );
-      });
-
-      if (!allAllowed) {
-        return NextResponse.json(
-          {
-            message:
-              "Forbidden. Only PI or Co-PI can delete this Grant.",
-          },
-          { status: 403 },
-        );
-      }
-    }
-
-    // Admin automatically allowed
-
-    /* ----------------------------
-       6. Delete Grants
-    ----------------------------- */
-    // Fetch associated bills to delete files from Appwrite
-    const bills = await prisma.grantInBill.findMany({
-      where: { grantInId: { in: grantIdArray } },
-      select: { fileId: true }
-    });
-
-    const BUCKET_ID = process.env.NEXT_PUBLIC_APPWRITE_BUCKET_ID!;
-    for (const bill of bills) {
-      if (bill.fileId) {
-        try {
-          await storage.deleteFile(BUCKET_ID, bill.fileId);
-        } catch (e) {
-          console.error(`Failed to delete bill file ${bill.fileId} from Appwrite`, e);
-        }
-      }
-    }
-
-    const deleteResult = await prisma.grantIn.deleteMany({
-      where: {
-        id: { in: grantIdArray },
-      },
-    });
-
-    // Invalidate sidebar grants cache for all authors of the deleted grants
-    const affectedUserIds = new Set<string>([session.user.id!])
-    grantsToDelete.forEach((grant) =>
-      grant.facultyAuthors.forEach((fa) => { if (fa.userId) affectedUserIds.add(fa.userId) })
-    )
-    affectedUserIds.forEach((id) => revalidateTag(`grants-sidebar-${id}`, {}))
-    revalidateTag(`grants-sidebar-all`, {})
-
-    return NextResponse.json(
-      {
-        message: `Deleted ${deleteResult.count} grants successfully ✅`,
-      },
-      { status: 200 },
-    );
-  } catch (error) {
-    console.error("GrantIn DELETE Error:", error);
-    return NextResponse.json(
-      { message: "Internal Server Error" },
-      { status: 500 },
-    );
-  }
+  return changeGrantArchive(req, (req.nextUrl.searchParams.get('grantIds') ?? '').split(',').filter(Boolean))
 }

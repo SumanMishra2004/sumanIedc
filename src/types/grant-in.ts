@@ -17,6 +17,7 @@ export interface GrantInTeacherAuthor {
   id: string
   grantInId: string
   userId: string
+  verificationStatus?: "ACCEPTED" | "PENDING" | "REJECTED"
   role: GrantInRole
   user: User
 }
@@ -29,6 +30,7 @@ export interface GrantInStudentAuthor {
 }
 
 export interface GrantInBill {
+  rejectionReason?: string | null
   id: string
   fileId: string
   fileUrl: string | null
@@ -171,6 +173,7 @@ export interface GrantInFilters {
 }
 
 export interface GrantStatsResponse {
+  billCounts?: { status: BillStatus; count: number; amount: number }[]
   total: number
   publicCount: number
   privateCount: number

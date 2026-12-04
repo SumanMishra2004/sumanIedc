@@ -1,46 +1,27 @@
+import { csvCell } from "@/lib/research/individual-access";
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { individualSession, managesIndividuals, individualFilters, IndividualFilterError } from "@/lib/research/individual-access";
 import prisma from "@/lib/prisma";
 
 // GET - Export FDPs to CSV
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth();
+    const session = await individualSession();
+    if (!session) return NextResponse.json({ error: "Authentication required" }, {status:401});
+    if (!managesIndividuals(session.user.role) && !["FACULTY"].includes(session.user.role)) return NextResponse.json({error:"Forbidden"},{status:403});
 
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     
     const userRole = session.user.role;
-    if (userRole !== "FACULTY" && userRole !== "ADMIN") {
+    if (userRole !== "FACULTY" && !managesIndividuals(userRole)) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     const searchParams = req.nextUrl.searchParams;
-    const search = searchParams.get("search");
-    const targetUserId = searchParams.get("userId");
-
-    const where: any = {};
-    const userId = session.user.id;
-
-    if (userRole === "ADMIN") {
-        if (targetUserId) where.userId = targetUserId;
-    } else {
-        where.userId = userId;
-    }
-
-    if (search) {
-      where.OR = [
-        { title: { contains: search, mode: "insensitive" } },
-        { description: { contains: search, mode: "insensitive" } },
-        { topic: { contains: search, mode: "insensitive" } },
-        { organizedBy: { contains: search, mode: "insensitive" } },
-        { remark: { contains: search, mode: "insensitive" } },
-        { keywords: { has: search } }
-      ];
-    }
-
+    const where=individualFilters(req.nextUrl.searchParams,"fdp",session.user);
     const fdps = await prisma.fDP.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -76,20 +57,20 @@ export async function GET(req: NextRequest) {
       ...fdps.map((fdp) => {
         return [
           fdp.id,
-          `"${(fdp.title || "").replace(/"/g, '""')}"`,
-          `"${(fdp.description || "").replace(/"/g, '""')}"`,
-          `"${(fdp.organizedBy || "").replace(/"/g, '""')}"`,
+          fdp.title || "",
+          fdp.description || "",
+          fdp.organizedBy || "",
           fdp.startDate ? new Date(fdp.startDate).toISOString() : "",
           fdp.endDate ? new Date(fdp.endDate).toISOString() : "",
-          `"${(fdp.topic || "").replace(/"/g, '""')}"`,
-          `"${(fdp.duration || "").replace(/"/g, '""')}"`,
-          `"${(fdp.remark || "").replace(/"/g, '""')}"`,
-          `"${(fdp.keywords || []).join("; ")}"`,
-          `"${(fdp.user.name || "").replace(/"/g, '""')}"`,
+          fdp.topic || "",
+          fdp.duration || "",
+          fdp.remark || "",
+          fdp.keywords.join("; "),
+          fdp.user.name || "",
           fdp.user.email || "",
           new Date(fdp.createdAt).toISOString(),
           new Date(fdp.updatedAt).toISOString()
-        ].join(",");
+        ].map(csvCell).join(",");
       }),
     ];
 
@@ -102,6 +83,7 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error) {
+    if(error instanceof IndividualFilterError)return NextResponse.json({error:error.message},{status:400});
     console.error("Error exporting FDPs:", error);
     return NextResponse.json(
       { error: "Internal server error" },

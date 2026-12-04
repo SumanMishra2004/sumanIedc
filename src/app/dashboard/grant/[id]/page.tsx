@@ -41,6 +41,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 import { getGrantInById } from "@/lib/research/grant-in";
 import { GrantIn, GrantInBill } from "@/types/grant-in";
+import { OfficialDocuments } from "@/components/grant/OfficialDocuments";
+import { GrantHistory } from "@/components/grant/GrantHistory";
 import { toast } from "sonner";
 import { BillsSection } from "@/components/grant/bills/BillsSection";
 import { BillUploadDialog } from "@/components/grant/bills/BillUploadDialog";
@@ -84,6 +86,7 @@ export default function GrantDetailPage() {
   const { data: session, status } = useSession();
   const [grant, setGrant] = React.useState<GrantIn | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [generating, setGenerating] = React.useState(false);
   const [uploadOpen, setUploadOpen] = React.useState(false);
 
   const loadGrant = React.useCallback(async () => {
@@ -122,6 +125,8 @@ export default function GrantDetailPage() {
   const currentUserId = session?.user?.id ?? "";
   const userRole = (session?.user?.role as UserRole) ?? UserRole.STUDENT;
 
+  const canManageGrants = userRole === UserRole.ADMIN || userRole === UserRole.SUPERADMIN;
+  if (userRole === UserRole.EDITOR) return null;
   const isPiOrCoPi = grant.facultyAuthors.some(
     (a) =>
       a.userId === currentUserId &&
@@ -472,7 +477,7 @@ export default function GrantDetailPage() {
           </Card>
 
           {/* Card 3: Quick Actions */}
-          {(isMember || userRole === UserRole.ADMIN) && (
+          {(isMember || canManageGrants) && (
             <Card className="border border-primary/25 bg-primary/5 shadow-xs overflow-hidden relative">
               <CardHeader className="pb-3 pt-5 px-5">
                 <CardTitle className="text-xs font-bold text-primary flex items-center gap-2">
@@ -508,6 +513,18 @@ export default function GrantDetailPage() {
                       <Button size="sm" className="w-full text-xs font-semibold" disabled>
                         Download Master PDF
                       </Button>
+                    )}
+                    {(canManageGrants || isPiOrCoPi) && regularBills.some(b => b.billStatus === "ACCEPTED" || b.billStatus === "PAID") && (
+                      <Button variant="outline" size="sm" disabled={generating} onClick={async () => {
+                        setGenerating(true);
+                        try {
+                          const result = await fetch(`/api/research/grant-in/${grant.id}/bills/report`, { method: "POST" });
+                          if (!result.ok) throw new Error();
+                          await loadGrant();
+                          toast.success("Master report regenerated");
+                        } catch { toast.error("Could not regenerate the master report"); }
+                        finally { setGenerating(false); }
+                      }}>{generating ? "Generating…" : "Regenerate report"}</Button>
                     )}
                   </div>
                 )}
@@ -651,8 +668,8 @@ export default function GrantDetailPage() {
                 grantId={grant.id}
                 userRole={userRole}
                 currentUserId={currentUserId}
-                isPiOrCoPi={isPiOrCoPi || userRole === UserRole.ADMIN}
-                isMember={isMember || userRole === UserRole.ADMIN}
+                isPiOrCoPi={isPiOrCoPi || canManageGrants}
+                isMember={isMember || canManageGrants}
                 onBillsChange={loadGrant}
               />
             </CardContent>
@@ -693,7 +710,11 @@ export default function GrantDetailPage() {
                           {publicationIcon[m.publicationType] ?? <FileText className="h-4 w-4 text-muted-foreground" />}
                         </span>
                         <div className="flex-1 min-w-0 leading-tight">
-                          <p className="text-xs font-semibold text-foreground line-clamp-1">{title}</p>
+                          <p className="text-xs font-semibold text-foreground line-clamp-1">
+                            {m.publicationType === "BOOKCHAPTER" && m.bookChapterId
+                              ? <a className="underline underline-offset-4" href={`/dashboard/book-chapters?paper=${m.bookChapterId}`}>{title}</a>
+                              : title}
+                          </p>
                           <p className="text-[9px] text-muted-foreground font-bold uppercase tracking-wider mt-1">
                             {m.publicationType.replace(/_/g, " ")}
                           </p>
@@ -708,6 +729,9 @@ export default function GrantDetailPage() {
         </div>
       </div>
 
+      <a className="font-medium underline" href={`/dashboard/grant/${id}/expenditure`}>Review expenditure and corrections</a>
+      <OfficialDocuments id={id} canUpload={canManageGrants || grant.facultyAuthors.some(a => a.userId === currentUserId && a.role === "FACULTY_PI" && a.verificationStatus === "ACCEPTED")} />
+      {canManageGrants && <GrantHistory grantId={id} />}
       {/* Upload bill modal */}
       <BillUploadDialog
         grantId={grant.id}

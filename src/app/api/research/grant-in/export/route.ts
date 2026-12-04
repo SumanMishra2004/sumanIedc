@@ -1,3 +1,4 @@
+import { grantScope } from '@/lib/research/grant-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
@@ -7,6 +8,7 @@ import { GrantInStatus, UserRole } from '@prisma/client'
 export async function GET(req: NextRequest) {
   try {
     const session = await auth()
+    if (session?.user?.role === 'EDITOR') return new Response(null, { status: 403 })
 
     if (!session?.user) {
       return NextResponse.json(
@@ -37,14 +39,15 @@ export async function GET(req: NextRequest) {
     const facultyAuthorIds = searchParams.get('facultyAuthorIds')
     const studentAuthorIds = searchParams.get('studentAuthorIds')
 
-    const where: any = {}
+    if (session.user.role === UserRole.EDITOR) return NextResponse.json({ error: 'Financial export is restricted' }, { status: 403 })
+    const where: any = { AND: [grantScope(session.user.id, session.user.role)] }
 
     // Access control based on role
     if (session.user.role === UserRole.STUDENT) {
       where.OR = [
         { studentAuthors: { some: { userId: session.user.id } } }
       ]
-    } else if (session.user.role === UserRole.FACULTY) {
+    } else if (session.user.role === UserRole.FACULTY || session.user.role === UserRole.EDITOR) {
       where.OR = [
         { facultyAuthors: { some: { userId: session.user.id } } }
       ]

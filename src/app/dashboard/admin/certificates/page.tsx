@@ -1,5 +1,6 @@
 "use client"
 
+import CertificateAddForm from "@/components/certificate/certificateAddForm"
 import { isAdminOrHigher } from "@/lib/auth/permissions"
 import * as React from "react"
 import { Award, ShieldAlert } from "lucide-react"
@@ -66,10 +67,11 @@ export default function AdminCertificatesPage() {
       </div>
 
       {/* Analytics Stats */}
-      <AdminCertificateStats key={statsRefreshKey} />
+      <CertificateAddForm onSuccess={handleRefreshStats}/>
+
 
       {/* Main Table */}
-      <AdminCertificateTable onRefresh={handleRefreshStats} />
+      <AdminCertificateTable key={statsRefreshKey} onRefresh={handleRefreshStats} />
     </div>
   )
 }

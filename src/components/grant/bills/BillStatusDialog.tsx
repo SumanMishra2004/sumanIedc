@@ -36,11 +36,13 @@ export function BillStatusDialog({
     if (!billId) return
     setLoading(action)
     try {
-      const result = await updateBillStatus(grantId, billId, action)
+      const reason = action === "REJECT" ? window.prompt("Reason for rejecting this bill")?.trim() : undefined
+      if (action === "REJECT" && !reason) return
+      const result = await updateBillStatus(grantId, billId, action, reason)
       if (result.error) {
         toast.error(result.error)
       } else {
-        toast.success(action === "ACCEPT" ? "Bill accepted" : "Bill rejected and removed")
+        toast.success(action === "ACCEPT" ? "Bill accepted" : "Bill rejected")
         onOpenChange(false)
         onSuccess()
       }
@@ -57,8 +59,7 @@ export function BillStatusDialog({
         <DialogHeader>
           <DialogTitle>Review Bill</DialogTitle>
           <DialogDescription>
-            Accept this bill to include it in the master PDF, or reject it to
-            remove it from the system.
+            Accept the claim for payment or record a rejection reason. The original receipt remains available.
           </DialogDescription>
         </DialogHeader>
 

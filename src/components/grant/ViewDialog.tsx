@@ -371,7 +371,11 @@ export function GrantViewDialog({
                             <Badge variant="secondary" className="shrink-0 text-xs">
                               {m.publicationType.replace(/_/g, ' ').replace('BOOKCHAPTER', 'Book Chapter')}
                             </Badge>
-                            <span className="text-sm flex-1 truncate">{label}</span>
+                              <span className="text-sm flex-1 truncate">
+                                {m.publicationType === 'BOOKCHAPTER' && m.bookChapterId
+                                  ? <a className="underline underline-offset-4" href={`/dashboard/book-chapters?paper=${m.bookChapterId}`}>{label}</a>
+                                  : label}
+                              </span>
                           </div>
                         )
                       })}

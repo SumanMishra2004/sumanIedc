@@ -13,6 +13,7 @@ import {
 import { FDPStatus } from "@prisma/client"
 
 export interface FDPFilterValues {
+  startDate?:string;endDate?:string;organizedBy?:string
   fdpStatus?: FDPStatus
   isPublic?: boolean
 }
@@ -40,6 +41,9 @@ export default function AdminFDPFilters({
 
   return (
     <div className="flex flex-wrap items-center gap-3">
+      <label>From <input className="border rounded bg-background" type="date" value={filters.startDate??""} onChange={e=>onFilterChange("startDate",e.target.value)}/></label>
+      <label>Through <input className="border rounded bg-background" type="date" value={filters.endDate??""} onChange={e=>onFilterChange("endDate",e.target.value)}/></label>
+      <label>Organizer <input className="border rounded bg-background" value={filters.organizedBy??""} onChange={e=>onFilterChange("organizedBy",e.target.value)}/></label>
       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <Filter className="h-4 w-4" />
         <span>Filters</span>

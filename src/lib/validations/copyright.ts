@@ -36,8 +36,7 @@ export const copyrightSchema = z.object({
   regNo: z
     .string()
     .trim()
-    .nullable()
-    .optional(),
+    .min(1, "Registration number is required"),
   registrationFees: z
     .number()
     .min(0, "Registration fees must be positive")

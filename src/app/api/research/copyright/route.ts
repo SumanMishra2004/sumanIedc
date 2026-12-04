@@ -48,23 +48,26 @@ export async function GET(req: NextRequest) {
     // Build where clause
     const where: any = {}
 
+    const accessScope: typeof where = {}
     // Access control based on role
     if (!session) {
-      where.isPublic = true
+      accessScope.isPublic = true
     } else if (canViewAllResearch(session.user.role)) {
       // EDITOR / ADMIN / SUPERADMIN — no filter
     } else if (session.user.role === UserRole.FACULTY) {
-      where.OR = [
+      accessScope.OR = [
         { isPublic: true },
         { facultyAuthors: { some: { userId: session.user.id } } }
       ]
     } else {
       // STUDENT
-      where.OR = [
+      accessScope.OR = [
         { isPublic: true },
         { studentAuthors: { some: { userId: session.user.id } } }
       ]
     }
+
+    where.AND = [accessScope]
 
     // Apply filters
     if (copyrightStatus) {
@@ -211,11 +214,12 @@ export async function POST(request: Request) {
     const body = await request.json()
 
     // Students have forced default parameters:
-    if (session.user.role === UserRole.STUDENT) {
+    if (session.user.role === UserRole.STUDENT || session.user.role === UserRole.FACULTY) {
       body.teacherStatus = TeacherStatus.UPLOADED
       body.copyrightStatus = CopyrightStatus.SUBMITTED
       body.isPublic = false
-
+    }
+    if (session.user.role === UserRole.STUDENT) {
       // Auto-assign creating student if not present in the payload
       if (!body.studentAuthorIds || body.studentAuthorIds.length === 0) {
         body.studentAuthorIds = [session.user.id]
@@ -269,7 +273,7 @@ export async function POST(request: Request) {
     /* -------------------- Create Copyright -------------------- */
     const copyright = await prisma.copyright.create({
       data: {
-        regNo: data.regNo || "",
+        regNo: data.regNo,
         title: data.title,
         abstract: data.abstract,
         imageUrl: data.imageUrl,
@@ -375,6 +379,7 @@ export async function DELETE(request: Request) {
     // Delete copyrights (cascade will handle authors)
     const result = await prisma.copyright.deleteMany({
       where: {
+        ...(session.user.role === UserRole.FACULTY ? { facultyAuthors: { some: { userId: session.user.id } } } : {}),
         id: {
           in: ids
         }
