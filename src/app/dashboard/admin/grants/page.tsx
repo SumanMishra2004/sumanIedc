@@ -1,5 +1,6 @@
 "use client";
 
+import { isAdminOrHigher } from "@/lib/auth/permissions"
 import * as React from "react";
 import { useSession } from "next-auth/react";
 import { UserRole } from "@prisma/client";
@@ -113,7 +114,7 @@ export default function AdminGrantsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (status === "authenticated" && session?.user?.role === "ADMIN") {
+    if (status === "authenticated" && isAdminOrHigher(session?.user?.role ?? "")) {
       loadGrants();
       loadStats();
       loadPendingBills();
@@ -205,7 +206,7 @@ export default function AdminGrantsPage() {
     );
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!session?.user || !isAdminOrHigher(session.user.role)) {
     return (
       <div className="container mx-auto p-6 max-w-7xl">
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center justify-center space-y-3">
@@ -354,7 +355,7 @@ export default function AdminGrantsPage() {
             ) : (
               <GrantTable
                 grants={grants}
-                userRole={UserRole.ADMIN}
+                userRole={session.user.role as UserRole}
                 currentUserId={session.user.id}
                 onDelete={handleDelete}
                 onBulkDelete={handleBulkDelete}

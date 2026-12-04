@@ -1,5 +1,6 @@
 "use client"
 
+import { isEditorOrHigher } from "@/lib/auth/permissions"
 import * as React from "react"
 import { useSession } from "next-auth/react"
 import { toast } from "sonner"
@@ -129,7 +130,7 @@ export default function AdminEventsPage() {
   }
 
   React.useEffect(() => {
-    if (session?.user?.role === "ADMIN") {
+    if (isEditorOrHigher(session?.user?.role ?? "")) {
       // Schedule fetch asynchronously to avoid triggering synchronous setState within the effect
       const id = window.setTimeout(() => {
         fetchEvents()
@@ -308,7 +309,7 @@ export default function AdminEventsPage() {
     )
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!isEditorOrHigher(session?.user?.role ?? "")) {
     return (
       <div className="container mx-auto p-6">
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center justify-center space-y-3">
@@ -635,6 +636,7 @@ export default function AdminEventsPage() {
                             <LinkIcon className="h-4 w-4 text-blue-400" /> Go to Reg Link
                           </DropdownMenuItem>
                           <DropdownMenuItem
+                            disabled={session?.user?.role === "EDITOR"}
                             onClick={() => handleDeleteEvent(item.id)}
                             className="hover:bg-white/10 text-rose-400 hover:text-rose-300 cursor-pointer flex items-center gap-2"
                           >

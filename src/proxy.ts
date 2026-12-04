@@ -159,7 +159,7 @@ export default auth(async function middleware(req: NextRequest & { auth?: unknow
 
   // ── 5. ADMIN+ routes ──────────────────────────────────────────────────────
   // The destination checks the current database role, including recent role changes.
-  if (pathname === '/dashboard/admin/journals') {
+  if (pathname === '/api/admin/events' || pathname.startsWith('/api/admin/events/') || pathname === '/dashboard/admin/journals') {
     return NextResponse.next()
   }
   if (matchesAny(pathname, ADMIN_ROUTES)) {

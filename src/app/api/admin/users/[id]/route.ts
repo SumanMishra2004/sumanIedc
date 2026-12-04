@@ -7,7 +7,7 @@ import {
   canAssignRole,
   type UserRoleString,
 } from "@/lib/auth/permissions";
-import { auditRoleChange, AuditActions, writeAuditLog, fromSession } from "@/lib/audit";
+import { AuditActions, writeAuditLog } from "@/lib/audit";
 import { getClientIp } from "@/lib/auth/guard";
 
 // Helper: require ADMIN or higher — returns 401 when unauthenticated, 403 when insufficient role
@@ -33,6 +33,7 @@ export async function GET(
     }
 
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
 
     const user = await prisma.user.findUnique({
       where: { id },
@@ -85,7 +86,14 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const body = await req.json();
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        (body.newRole !== undefined && (typeof body.newRole !== "string" || !["STUDENT","FACULTY","EDITOR","ADMIN","SUPERADMIN"].includes(body.newRole.toUpperCase()))) ||
+        (body.profileCompleted !== undefined && typeof body.profileCompleted !== "boolean") ||
+        ["name","department","phone","bio","image"].some(key => body[key] != null && typeof body[key] !== "string")) {
+      return NextResponse.json({ error: "Invalid user update" }, { status: 400 });
+    }
     const ip = await getClientIp(req);
 
     // ── Role assignment path ──────────────────────────────────────────────
@@ -126,43 +134,31 @@ export async function PATCH(
         );
       }
 
-      const VALID_ROLES: UserRoleString[] = ['STUDENT', 'FACULTY', 'EDITOR', 'ADMIN', 'SUPERADMIN'];
-      if (!VALID_ROLES.includes(targetRole)) {
-        return NextResponse.json(
-          { error: `Invalid role. Must be one of: ${VALID_ROLES.join(', ')}` },
-          { status: 400 }
-        );
-      }
-
-      // Update the user's role in the User table immediately
-      const updated = await prisma.user.update({
-        where: { id },
-        data: { role: targetRole },
-        select: { id: true, name: true, email: true, role: true },
-      });
-
-      // Audit log — always awaited for role changes (security-critical)
-      await auditRoleChange({
-        actorId:      session.user.id,
-        actorEmail:   session.user.email,
-        actorRole:    session.user.role,
-        targetUserId: id,
-        targetEmail:  targetUser.email ?? "",
-        oldRole:      targetUser.role,
-        newRole:      targetRole,
-        ipAddress:    ip,
-      });
-
-      // Keep SpecialUser table in sync (upsert so it covers both new and existing entries)
-      if (targetUser.email) {
-        await prisma.specialUser.upsert({
-          where: { email: targetUser.email },
-          create: { email: targetUser.email, role: targetRole },
-          update: { role: targetRole },
+      const outcome = await prisma.$transaction(async tx => {
+        const assignment = targetUser.email && await tx.specialUser.findUnique({ where: { email: targetUser.email } });
+        if (assignment && !canManageUser(session.user.role, assignment.role)) {
+          return NextResponse.json({ error: "Protected role assignment" }, { status: 403 });
+        }
+        const row = await tx.user.update({
+          where: { id, role: targetUser.role }, data: { role: targetRole },
+          select: { id: true, name: true, email: true, role: true },
         });
-      }
+        if (row.email) {
+          await tx.specialUser.upsert({
+            where: { email: row.email },
+            create: { email: row.email, role: targetRole }, update: { role: targetRole },
+          });
+        }
+        await tx.auditLog.create({ data: {
+          actorId: session.user.id, actorEmail: session.user.email, actorRole: session.user.role,
+          action: AuditActions.USER_ROLE_CHANGED, resourceType: "User", resourceId: id,
+          oldValue: { role: targetUser.role, email: row.email },
+          newValue: { role: targetRole, email: row.email }, ipAddress: ip,
+        } });
+        return NextResponse.json({ success: true, data: row });
+      });
 
-      return NextResponse.json({ success: true, data: updated });
+      return outcome;
     }
 
     // ── Profile fields update path ────────────────────────────────────────
@@ -202,7 +198,7 @@ export async function PATCH(
     }
 
     const user = await prisma.user.update({
-      where: { id },
+      where: { id, role: targetUserForProfile.role },
       data: updateData,
       select: {
         id: true,
@@ -220,6 +216,9 @@ export async function PATCH(
 
     return NextResponse.json({ success: true, data: user });
   } catch (error: unknown) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2034") {
+      return NextResponse.json({ error: "Concurrent change. Refresh and retry." }, { status: 409 });
+    }
     console.error("Error updating user:", error);
     if (
       typeof error === "object" &&
@@ -252,6 +251,7 @@ export async function DELETE(
     const ip = await getClientIp(req);
 
     const { id } = await params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
 
     // Prevent self-deletion
     if (session.user.id === id) {
@@ -278,7 +278,7 @@ export async function DELETE(
       );
     }
 
-    await prisma.user.delete({ where: { id } });
+    await prisma.user.delete({ where: { id, role: targetUser.role } });
 
     // Audit deleted user (fire-and-forget — deletion already succeeded)
     writeAuditLog({

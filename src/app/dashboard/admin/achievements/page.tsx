@@ -1,5 +1,6 @@
 "use client"
 
+import { isAdminOrHigher } from "@/lib/auth/permissions"
 import * as React from "react"
 import { useSession } from "next-auth/react"
 import { toast } from "sonner"
@@ -111,6 +112,9 @@ export default function AdminAchievementsPage() {
       const data = await res.json()
       if (res.ok) {
         setAchievements(data.achievements || [])
+        const requested = new URL(window.location.href).searchParams.get("review")
+        const record = data.achievements?.find((row: Achievement) => row.id === requested)
+        if (record) handleReviewOpen(record)
       } else {
         toast.error("Failed to load achievements", {
           description: data.error || "Something went wrong",
@@ -125,7 +129,7 @@ export default function AdminAchievementsPage() {
   }
 
   React.useEffect(() => {
-    if (session?.user?.role === "ADMIN") {
+    if (isAdminOrHigher(session?.user?.role ?? "")) {
       fetchAchievements()
     }
   }, [session, statusFilter])
@@ -218,7 +222,7 @@ export default function AdminAchievementsPage() {
     )
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!isAdminOrHigher(session?.user?.role ?? "")) {
     return (
       <div className="container mx-auto p-6">
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center justify-center space-y-3">

@@ -85,8 +85,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           !user.image
 
         if (needsUpdate) {
-          await prisma.user.update({
-            where: { id: user.id },
+          await prisma.user.updateMany({
+            where: { id: user.id, role: user.role },
             data: {
               role: resolvedRole,
               name: user.name ?? DEFAULT_NAME,
@@ -121,7 +121,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      * jwt() is called on sign-in (user is present) and on every session read.
      * We persist all required fields into the token here.
      */
-    async jwt({ token, user, trigger, session }) {
+    async jwt({ token, user }) {
       if (user) {
         // Initial sign-in — populate from authorize() return value
         token.id = user.id ?? token.sub ?? ''
@@ -136,12 +136,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           )}`
       }
 
-      // Handle explicit session updates from the client
-      if (trigger === 'update' && session) {
-        token.name = session.name ?? token.name
-        token.picture = session.image ?? token.picture
-        token.profileCompleted = session.profileCompleted ?? token.profileCompleted
-      }
+      const id = token.id ?? token.sub
+      if (typeof id !== 'string') return null
+      const account = await prisma.user.findUnique({
+        where: { id },
+        select: { role: true, profileCompleted: true, emailVerified: true, name: true, image: true },
+      })
+      if (!account?.emailVerified) return null
+      token.role = account.role
+      token.profileCompleted = account.profileCompleted
+      token.name = account.name ?? DEFAULT_NAME
+      token.picture = account.image ?? token.picture
 
       return token
     },

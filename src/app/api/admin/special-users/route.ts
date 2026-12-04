@@ -1,152 +1,70 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { requireAdmin } from '@/lib/auth/guard'
+import { canAssignRole, canManageUser } from '@/lib/auth/permissions'
 import prisma from '@/lib/prisma'
-import { isAdminOrHigher, canAssignRole, type UserRoleString } from '@/lib/auth/permissions'
+import { AuditActions } from '@/lib/audit'
 
-const VALID_ROLES: UserRoleString[] = ['STUDENT', 'FACULTY', 'EDITOR', 'ADMIN', 'SUPERADMIN']
+const address = z.string().trim().email().toLowerCase()
+const assignment = z.object({
+  email: address,
+  role: z.string().toUpperCase().pipe(z.enum(['STUDENT', 'FACULTY', 'EDITOR', 'ADMIN', 'SUPERADMIN'])),
+})
 
-async function requireAdminOrHigher() {
-  const session = await auth()
-  if (!session?.user || !isAdminOrHigher(session.user.role)) {
-    return null
-  }
-  return session
-}
+const failure = (error: string, status: number) => NextResponse.json({ error }, { status })
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
+  const guard = await requireAdmin()
+  if (!guard.ok) return guard.response
   try {
-    const session = await requireAdminOrHigher()
-    if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized — ADMIN access required' },
-        { status: 403 }
-      )
-    }
-
-    const all_user = await prisma.specialUser.findMany({
-      orderBy: { id: 'asc' },
-    })
+    const all_user = await prisma.specialUser.findMany({ orderBy: { id: 'asc' } })
     return NextResponse.json({ all_user })
-  } catch (error) {
-    console.error('Error fetching special users:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  } catch {
+    return failure('Could not load role assignments', 500)
   }
 }
 
-export async function POST(request: Request) {
+async function change(request: Request, method: 'POST' | 'PATCH' | 'DELETE') {
+  const guard = await requireAdmin()
+  if (!guard.ok) return guard.response
+  const actor = guard.session.user
+  const input = await request.json().catch(() => null)
+  const parsed = (method === 'DELETE' ? assignment.omit({ role: true }) : assignment).safeParse(input)
+  if (!parsed.success) return failure('Invalid email or role', 400)
+  const { email } = parsed.data
+  const role = method === 'DELETE' ? 'STUDENT' : assignment.parse(input).role
+  if (actor.email.toLowerCase() === email || !canAssignRole(actor.role, role)) {
+    return failure('Role change is not permitted', 403)
+  }
   try {
-    const session = await requireAdminOrHigher()
-    if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized — ADMIN access required' },
-        { status: 403 }
-      )
-    }
-
-    const { email, role } = await request.json()
-
-    if (!email || !role) {
-      return NextResponse.json({ error: 'Email and role are required' }, { status: 400 })
-    }
-
-    const upperRole = (role as string).toUpperCase() as UserRoleString
-    if (!VALID_ROLES.includes(upperRole)) {
-      return NextResponse.json(
-        { error: `Invalid role. Must be one of: ${VALID_ROLES.join(', ')}` },
-        { status: 400 }
-      )
-    }
-
-    // Enforce role assignment matrix — ADMIN cannot pre-assign SUPERADMIN
-    if (!canAssignRole(session.user.role, upperRole)) {
-      return NextResponse.json(
-        { error: 'Insufficient permissions to assign this role' },
-        { status: 403 }
-      )
-    }
-
-    const specialUser = await prisma.specialUser.create({
-      data: { email, role: upperRole },
+    return await prisma.$transaction(async tx => {
+      const existing = await tx.specialUser.findUnique({ where: { email } })
+      const account = await tx.user.findUnique({ where: { email }, select: { id: true, role: true } })
+      if ((existing && !canManageUser(actor.role, existing.role)) || (account && !canManageUser(actor.role, account.role))) {
+        return failure('Insufficient permissions for this account', 403)
+      }
+      if (method === 'POST' && existing) return failure('Assignment already exists', 409)
+      if (method !== 'POST' && !existing) return failure('Assignment not found', 404)
+      let specialUser
+      if (method === 'DELETE') await tx.specialUser.delete({ where: { email } })
+      else if (method === 'POST') specialUser = await tx.specialUser.create({ data: { email, role } })
+      else specialUser = await tx.specialUser.update({ where: { email }, data: { role } })
+      if (account) await tx.user.update({ where: { id: account.id }, data: { role } })
+      await tx.auditLog.create({ data: {
+        actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: AuditActions.USER_ROLE_CHANGED,
+        resourceType: 'SpecialUser', resourceId: email, oldValue: { role: existing?.role ?? null },
+        newValue: { role: method === 'DELETE' ? null : role },
+      } })
+      return NextResponse.json(specialUser ? { specialUser } : { message: 'Assignment removed' }, { status: method === 'POST' ? 201 : 200 })
     })
-    return NextResponse.json({ specialUser }, { status: 201 })
   } catch (error) {
-    console.error('Error creating special user:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (error && typeof error === 'object' && 'code' in error && ['P2002', 'P2034'].includes(String(error.code))) {
+      return failure('Assignment changed concurrently. Refresh and retry.', 409)
+    }
+    return failure('Could not save role assignment', 500)
   }
 }
 
-export async function PATCH(request: Request) {
-  try {
-    const session = await requireAdminOrHigher()
-    if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized — ADMIN access required' },
-        { status: 403 }
-      )
-    }
-
-    const { email, role } = await request.json()
-
-    if (!email || !role) {
-      return NextResponse.json({ error: 'Email and role are required' }, { status: 400 })
-    }
-
-    const upperRole = (role as string).toUpperCase() as UserRoleString
-    if (!VALID_ROLES.includes(upperRole)) {
-      return NextResponse.json(
-        { error: `Invalid role. Must be one of: ${VALID_ROLES.join(', ')}` },
-        { status: 400 }
-      )
-    }
-
-    // Enforce role assignment matrix
-    if (!canAssignRole(session.user.role, upperRole)) {
-      return NextResponse.json(
-        { error: 'Insufficient permissions to assign this role' },
-        { status: 403 }
-      )
-    }
-
-    const specialUser = await prisma.specialUser.update({
-      where: { email },
-      data: { role: upperRole },
-    })
-
-    return NextResponse.json({ specialUser })
-  } catch (error) {
-    console.error('Error updating special user:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
-}
-
-export async function DELETE(request: Request) {
-  try {
-    const session = await requireAdminOrHigher()
-    if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized — ADMIN access required' },
-        { status: 403 }
-      )
-    }
-
-    const { email } = await request.json()
-    if (!email) {
-      return NextResponse.json({ error: 'Email is required' }, { status: 400 })
-    }
-
-    // ADMIN cannot remove a SUPERADMIN from the special-user table
-    const existing = await prisma.specialUser.findUnique({ where: { email } })
-    if (existing && existing.role === 'SUPERADMIN' && !canAssignRole(session.user.role, 'SUPERADMIN')) {
-      return NextResponse.json(
-        { error: 'Insufficient permissions to modify a SUPERADMIN entry' },
-        { status: 403 }
-      )
-    }
-
-    await prisma.specialUser.delete({ where: { email } })
-    return NextResponse.json({ message: 'Special user removed successfully' })
-  } catch (error) {
-    console.error('Error deleting special user:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
-}
+export const POST = (request: Request) => change(request, 'POST')
+export const PATCH = (request: Request) => change(request, 'PATCH')
+export const DELETE = (request: Request) => change(request, 'DELETE')

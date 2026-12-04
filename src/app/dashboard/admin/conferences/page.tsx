@@ -1,5 +1,6 @@
 "use client"
 
+import { isAdminOrHigher } from "@/lib/auth/permissions"
 import * as React from "react"
 import { BookOpen, ShieldAlert } from "lucide-react"
 import { useSession } from "next-auth/react"
@@ -33,7 +34,7 @@ export default function AdminConferencesPage() {
     )
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!isAdminOrHigher(session?.user?.role ?? "")) {
     return (
       <div className="container mx-auto max-w-7xl p-6">
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center justify-center space-y-3">

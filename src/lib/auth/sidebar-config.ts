@@ -200,6 +200,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'user:update',
     'user:delete',
     'access:view',
+    'role:manage',
     'access:manage',
     'event:view',
     'event:create',
@@ -266,6 +267,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
  * Items are filtered recursively based on user role and permissions
  */
 export const SIDEBAR_CONFIG: SidebarNavItem[] = [
+  {
+    title: 'Superadmin Dashboard',
+    url: '/dashboard/superadmin',
+    icon: ShieldCheck,
+    roles: ['SUPERADMIN'],
+  },
   // ─── My Workspace ────────────────────────────────────────────────────────
   {
     title: 'My Workspace',
@@ -390,10 +397,16 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
   {
     title: 'Editorial',
     url: '#editorial',
+    roles: ['EDITOR', 'ADMIN', 'SUPERADMIN'],
     icon: ClipboardCheck,
     permission: 'research:review',
     showCount: true,
     items: [
+      {
+        title: 'Events',
+        url: '/dashboard/events',
+        roles: ['EDITOR'],
+      },
       {
         title: 'Research Review',
         url: '/dashboard/editorial/research-review',
@@ -421,6 +434,7 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
   {
     title: 'Management',
     url: '#management',
+    roles: ['ADMIN', 'SUPERADMIN'],
     icon: Database,
     permission: 'user:view',
     showCount: true,

@@ -1,5 +1,6 @@
 "use client"
 
+import { isAdminOrHigher } from "@/lib/auth/permissions"
 import { useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import { UserEditForm, type EditableUser } from "@/components/admin/UserEditForm"
@@ -43,7 +44,7 @@ export default function EditUserPage() {
     )
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!isAdminOrHigher(session?.user?.role ?? "")) {
     return (
       <div className="container mx-auto max-w-5xl p-6">
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center">

@@ -4,23 +4,22 @@ import { useEffect, useState, useCallback } from "react"
 import { Users } from "lucide-react"
 import { UserTable, type UserRow } from "@/components/admin/UserTable"
 import { Skeleton } from "@/components/ui/skeleton"
+import { loadManagementUsers } from "@/lib/auth/load-management-users"
 import { useSession } from "next-auth/react"
 
 export default function AllUsersPage() {
   const { data: session, status } = useSession()
   const [users, setUsers] = useState<UserRow[]>([])
+  const [loadError, setLoadError] = useState("")
   const [isLoading, setIsLoading] = useState(true)
 
   const fetchUsers = useCallback(async () => {
     setIsLoading(true)
     try {
-      const res = await fetch("/api/user?limit=200")
-      const data = await res.json()
-      if (res.ok && data.success) {
-        setUsers(data.data)
-      }
-    } catch (e) {
-      console.error("Failed to fetch users:", e)
+      setLoadError("")
+      setUsers(await loadManagementUsers<UserRow>())
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load users")
     } finally {
       setIsLoading(false)
     }
@@ -36,7 +35,9 @@ export default function AllUsersPage() {
     }
   }, [status, fetchUsers])
 
-  if (status === "loading" || isLoading) {
+  if (loadError) return <div role="alert" className="p-6">{loadError} <button className="underline" onClick={fetchUsers}>Retry</button></div>
+
+  if (status === "loading" || (status === "authenticated" && isLoading)) {
     return (
       <div className="container mx-auto max-w-7xl p-6 space-y-4">
         <Skeleton className="h-9 w-48" />

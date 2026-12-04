@@ -1,5 +1,6 @@
 "use client"
 
+import { isAdminOrHigher } from "@/lib/auth/permissions"
 import { useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import { UserDetailCard, type UserDetail } from "@/components/admin/UserDetailCard"
@@ -44,7 +45,7 @@ export default function UserDetailsPage() {
     )
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!isAdminOrHigher(session?.user?.role ?? "")) {
     return (
       <div className="container mx-auto max-w-5xl p-6">
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center">

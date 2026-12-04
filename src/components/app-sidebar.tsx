@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import * as React from "react"
 import { IconInnerShadowTop } from "@tabler/icons-react"
@@ -32,7 +32,7 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
 
 export function AppSidebar({ grants = [], journalRole, ...props }: AppSidebarProps) {
   const { data: session } = useSession()
-  const userRole = session?.user?.role as UserRole | undefined
+  const userRole = journalRole ?? (session?.user?.role as UserRole | undefined)
 
   // Build filtered sidebar based on user role and permissions
   const navMain = React.useMemo(

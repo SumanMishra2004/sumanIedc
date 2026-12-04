@@ -17,8 +17,13 @@ export async function GET(req: NextRequest) {
     const role = searchParams.get("role");
     const search = searchParams.get("search");
     const department = searchParams.get("department");
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1"));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "20")));
+    const page = Number(searchParams.get("page") ?? "1");
+    const requestedLimit = Number(searchParams.get("limit") ?? "20");
+    if (![page, requestedLimit].every(value => Number.isSafeInteger(value) && value > 0) || page > 21_000_000) {
+      return NextResponse.json({ error: "Invalid pagination" }, { status: 400 });
+    }
+    const limit = Math.min(100, requestedLimit);
+    const management = session.user.role === "ADMIN" || session.user.role === "SUPERADMIN";
     const skip = (page - 1) * limit;
 
     // Build where clause
@@ -27,6 +32,8 @@ export async function GET(req: NextRequest) {
     if (role && ["STUDENT", "FACULTY", "EDITOR", "ADMIN", "SUPERADMIN"].includes(role.toUpperCase())) {
       andClauses.push({ role: role.toUpperCase() as "STUDENT" | "FACULTY" | "EDITOR" | "ADMIN" | "SUPERADMIN" });
     }
+
+    if (role && !andClauses.length) return NextResponse.json({ error: "Invalid role" }, { status: 400 });
 
     if (department) {
       andClauses.push({
@@ -55,10 +62,10 @@ export async function GET(req: NextRequest) {
           role: true,
           image: true,
           department: true,
-          phone: true,
-          bio: true,
-          profileCompleted: true,
-          emailVerified: true,
+          phone: management,
+          bio: management,
+          profileCompleted: management,
+          emailVerified: management,
         },
         // CUIDs are time-sortable — newest first
         orderBy: { id: "desc" },

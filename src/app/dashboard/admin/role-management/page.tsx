@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, useCallback } from "react"
+import { loadManagementUsers } from "@/lib/auth/load-management-users"
 import { useSession } from "next-auth/react"
 import { Shield, ShieldAlert, Search, Loader2, CheckCircle2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -56,8 +57,10 @@ export default function RoleManagementPage() {
   const { toast } = useToast()
 
   const [users, setUsers] = useState<UserRow[]>([])
+  const [loadError, setLoadError] = useState("")
   const [isLoading, setIsLoading] = useState(true)
   const [search, setSearch] = useState("")
+  const [page, setPage] = useState(1)
   const [roleFilter, setRoleFilter] = useState("all")
 
   // Confirmation dialog state
@@ -75,13 +78,10 @@ export default function RoleManagementPage() {
   const fetchUsers = useCallback(async () => {
     setIsLoading(true)
     try {
-      const res = await fetch("/api/user?limit=200")
-      const data = await res.json()
-      if (res.ok && data.success) {
-        setUsers(data.data)
-      }
-    } catch {
-      toast({ title: "Error", description: "Failed to fetch users", variant: "destructive" })
+      setLoadError("")
+      setUsers(await loadManagementUsers<UserRow>())
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load users")
     } finally {
       setIsLoading(false)
     }
@@ -95,7 +95,9 @@ export default function RoleManagementPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
 
-  if (status === "loading" || isLoading) {
+  if (loadError) return <div role="alert" className="p-6">{loadError} <button className="underline" onClick={fetchUsers}>Retry</button></div>
+
+  if (status === "loading" || (status === "authenticated" && isLoading)) {
     return (
       <div className="container mx-auto max-w-5xl p-6 flex items-center justify-center h-64">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -123,6 +125,9 @@ export default function RoleManagementPage() {
     const matchRole = roleFilter === "all" || u.role === roleFilter
     return matchSearch && matchRole
   })
+
+  const pageCount = Math.max(1, Math.ceil(filteredUsers.length / 20))
+  const currentPage = Math.min(page, pageCount)
 
   const handleRoleChangeRequest = (user: UserRow, newRole: string) => {
     // Self-role change prevention
@@ -212,9 +217,9 @@ export default function RoleManagementPage() {
       <div className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Search by name or email…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
+          <Input placeholder="Search by name or email…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} className="pl-8" />
         </div>
-        <Select value={roleFilter} onValueChange={setRoleFilter}>
+        <Select value={roleFilter} onValueChange={value => { setRoleFilter(value); setPage(1) }}>
           <SelectTrigger className="w-[150px]">
             <SelectValue placeholder="Role" />
           </SelectTrigger>
@@ -237,7 +242,7 @@ export default function RoleManagementPage() {
           {filteredUsers.length === 0 ? (
             <p className="text-center text-muted-foreground py-8 text-sm">No users found.</p>
           ) : (
-            filteredUsers.map((user) => {
+            filteredUsers.slice((currentPage - 1) * 20, currentPage * 20).map((user) => {
               const isSelf = user.id === actorId
               const canManage = !isSelf && canManageUser(actorRole, user.role)
 
@@ -287,6 +292,12 @@ export default function RoleManagementPage() {
           )}
         </CardContent>
       </Card>
+
+      {pageCount > 1 && <nav aria-label="User pages" className="flex items-center justify-end gap-4">
+        <button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
+        <span>Page {currentPage} of {pageCount}</span>
+        <button disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+      </nav>}
 
       {/* Confirmation dialog */}
       <AlertDialog open={pendingChange !== null} onOpenChange={(o) => !o && setPendingChange(null)}>

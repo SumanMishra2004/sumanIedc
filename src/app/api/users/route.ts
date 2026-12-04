@@ -20,6 +20,9 @@ export async function GET(req: NextRequest) {
     // Build where clause
     const where: any = {}
 
+    if (role && !['STUDENT', 'FACULTY', 'EDITOR', 'ADMIN', 'SUPERADMIN'].includes(role)) {
+      return NextResponse.json({ error: 'Invalid role' }, { status: 400 })
+    }
     if (role) {
       where.role = role
     }
