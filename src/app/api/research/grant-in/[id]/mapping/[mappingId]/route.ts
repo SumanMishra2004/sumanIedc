@@ -1,3 +1,4 @@
+import { visibleChapterMappings } from '@/lib/research/chapter-queries'
 /**
  * DELETE /api/research/grant-in/[id]/mapping/[mappingId]
  *
@@ -32,7 +33,7 @@ export async function DELETE(
 
     // Verify mapping belongs to this grant
     const mapping = await prisma.grantInMapping.findFirst({
-      where: { id: mappingId, grantInId: grantId },
+      where: { id: mappingId, grantInId: grantId, ...visibleChapterMappings(userId, userRole) },
     })
 
     if (!mapping) {

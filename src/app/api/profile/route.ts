@@ -1,5 +1,7 @@
+import { activeAuthor } from "@/lib/research/chapter-store";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { publicProfileChapters } from "@/lib/research/chapter-queries";
 import prisma from "@/lib/prisma";
 
 export async function GET(req: NextRequest) {
@@ -86,8 +88,11 @@ export async function GET(req: NextRequest) {
       }),
 
       // Book Chapters
-      prisma.bookChapter.findMany({
-        where: { ...publicFilter, ...studentOrFacultyFilter },
+      !isOwnProfile || session.user.role === "ADMIN" ? publicProfileChapters(targetUserId) : prisma.bookChapter.findMany({
+        where: { OR: [{ deletedAt: null }, { deletedAt: { isSet: false } }], AND: [{ OR: [
+          { studentAuthors: { some: { userId: targetUserId, ...activeAuthor } } },
+          { facultyAuthors: { some: { userId: targetUserId, ...activeAuthor } } },
+        ] }] },
         select: {
           id: true,
           title: true,
@@ -101,8 +106,8 @@ export async function GET(req: NextRequest) {
           imageUrl: true,
           isbnIssn: true,
           createdAt: true,
-          studentAuthors: { include: { user: { select: { id: true, name: true, image: true } } } },
-          facultyAuthors: { include: { user: { select: { id: true, name: true, image: true } } } },
+          studentAuthors: { where: activeAuthor, include: { user: { select: { id: true, name: true, image: true } } } },
+          facultyAuthors: { where: activeAuthor, include: { user: { select: { id: true, name: true, image: true } } } },
         },
         orderBy: { createdAt: "desc" },
       }),

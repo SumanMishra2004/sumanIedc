@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
 
       switch (request.researchType) {
         case 'BOOK_CHAPTER':
-          await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: request.researchId, verificationRequestId: request.id }, data: teacherUpdate })
+          await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: request.researchId, OR: [{ removedAt: null }, { removedAt: { isSet: false } }], verificationRequestId: request.id }, data: { verificationStatus: statusValue } })
           break
         case 'CONFERENCE':
           await tx.conferenceTeacherAuthor.updateMany({ where: { conferenceId: request.researchId, verificationRequestId: request.id }, data: teacherUpdate })

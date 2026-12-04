@@ -120,6 +120,15 @@ model User {
   journalRequestReviews   JournalRequest[]             @relation("JournalRequestReviewer")
   journalVersions         JournalVersion[]             @relation("JournalVersionCreator")
   journalAuditEvents      JournalAuditEvent[]          @relation("JournalAuditActor")
+  chaptersCreated         BookChapter[]               @relation("ChapterCreator")
+  chaptersDeleted         BookChapter[]               @relation("ChapterDeleter")
+  chapterPiAssignments    ChapterPiVerification[]      @relation("ChapterAssignedPi")
+  chapterPiDecisions      ChapterPiVerification[]      @relation("ChapterPiDecisionActor")
+  chapterEditorialReviews ChapterEditorialReview[]     @relation("ChapterEditorialActor")
+  chapterRequests         ChapterRequest[]             @relation("ChapterRequester")
+  chapterRequestReviews   ChapterRequest[]             @relation("ChapterRequestReviewer")
+  chapterVersions         ChapterVersion[]             @relation("ChapterVersionCreator")
+  chapterAuditEvents      ChapterAuditEvent[]          @relation("ChapterAuditActor")
   notifications        Notification[]
   studentPatents       PatentStudentAuthor[]        @relation("studentPatentAuthors")
   facultyPatents       PatentTeacherAuthor[]        @relation("facultyPatentAuthors")
@@ -145,34 +154,98 @@ model BookChapter {
   doi               String?
   publicationDate   DateTime?
   publisher         String?
+  creationFingerprint String?
+  bookTitle String?
+  paperLink String?
+  createdById      String?                 @db.ObjectId
+  createdBy        User?                   @relation("ChapterCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submittedAt      DateTime?
+  contentRevision  Int                     @default(0)
+  writeRevision    Int                     @default(0)
+  migrationState   ChapterMigrationState   @default(PENDING_BACKFILL)
+  publicationState ChapterPublicationState @default(UNPUBLISHED)
+  firstPublishedAt DateTime?
+  deletedAt        DateTime?
+  deletedById      String?                 @db.ObjectId
+  deletedBy        User?                   @relation("ChapterDeleter", fields: [deletedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  deletionReason   String?
+
+  currentPiVerificationId  String?                  @db.ObjectId
+  currentPiVerification    ChapterPiVerification?   @relation("CurrentChapterPiVerification", fields: [currentPiVerificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentEditorialReviewId String?                  @db.ObjectId
+  currentEditorialReview   ChapterEditorialReview?  @relation("CurrentChapterEditorialReview", fields: [currentEditorialReviewId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  publishedVersionId       String?                  @db.ObjectId
+  publishedVersion         ChapterVersion?          @relation("PublishedChapterVersion", fields: [publishedVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  piVerifications          ChapterPiVerification[]  @relation("ChapterPiHistory")
+  editorialReviews         ChapterEditorialReview[] @relation("ChapterEditorialHistory")
+  requests                 ChapterRequest[]
+  versions                 ChapterVersion[]         @relation("ChapterVersionHistory")
+  auditEvents              ChapterAuditEvent[]
+
   createdAt         DateTime                   @default(now()) @map("created_at")
   updatedAt         DateTime                   @updatedAt @map("updated_at")
   studentAuthors    BookChapterStudentAuthor[] @relation("studentAuthors")
   facultyAuthors    BookChapterTeacherAuthor[] @relation("facultyAuthors")
   grantMappings     GrantInMapping[]
 
+  @@index([createdById, createdAt])
+  @@index([publicationState, deletedAt, createdAt])
+  @@index([migrationState])
+  @@index([currentPiVerificationId])
+  @@index([currentEditorialReviewId])
+  @@index([publishedVersionId])
   @@map("book_chapters")
 }
 
 model BookChapterStudentAuthor {
-  id            String      @id @default(auto()) @map("_id") @db.ObjectId
-  bookChapterId String      @map("book_chapter_id") @db.ObjectId
-  userId        String      @map("user_id") @db.ObjectId
-  bookChapter   BookChapter @relation("studentAuthors", fields: [bookChapterId], references: [id], onDelete: Cascade)
-  user          User        @relation("studentAuthors", fields: [userId], references: [id], onDelete: Cascade)
+  id        String       @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId String       @map("book_chapter_id") @db.ObjectId
+  userId    String?      @map("user_id") @db.ObjectId
+  bookChapter   BookChapter @relation("studentAuthors", fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user      User?        @relation("studentAuthors", fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  nameSnapshot        String?
+  emailSnapshot       String?
+  normalizedEmail     String?
+  institutionSnapshot String?
+  departmentSnapshot  String?
+  role                ChapterStudentRole     @default(AUTHOR)
+  linkState           ChapterAuthorLinkState @default(UNLINKED)
+  removedAt           DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime?              @updatedAt
+
+  @@index([bookChapterId, role, removedAt])
+  @@index([bookChapterId, normalizedEmail])
+  @@index([userId, bookChapterId])
   @@map("book_chapter_student_authors")
 }
 
 model BookChapterTeacherAuthor {
   id                    String                    @id @default(auto()) @map("_id") @db.ObjectId
-  bookChapterId         String                    @map("book_chapter_id") @db.ObjectId
+  bookChapterId             String                    @map("book_chapter_id") @db.ObjectId
   userId                String?                   @map("user_id") @db.ObjectId
   verificationStatus    FacultyVerificationStatus @default(ACCEPTED)
   verificationRequestId String?                   @map("verification_request_id") @db.ObjectId
-  bookChapter           BookChapter               @relation("facultyAuthors", fields: [bookChapterId], references: [id], onDelete: Cascade)
-  user                  User?                     @relation("facultyAuthors", fields: [userId], references: [id], onDelete: Cascade)
+  bookChapter               BookChapter              @relation("facultyAuthors", fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                  User?                     @relation("facultyAuthors", fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  nameSnapshot        String?
+  emailSnapshot       String?
+  normalizedEmail     String?
+  institutionSnapshot String?
+  departmentSnapshot  String?
+  designationSnapshot String?
+  role                ChapterFacultyRole      @default(CO_PI)
+  linkState           ChapterAuthorLinkState  @default(UNLINKED)
+  removedAt           DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  piVerifications     ChapterPiVerification[]
+
+  @@index([bookChapterId, role, removedAt])
+  @@index([bookChapterId, normalizedEmail])
+  @@index([userId, bookChapterId])
   @@map("book_chapter_teacher_authors")
 }
 
@@ -382,6 +455,229 @@ model JournalTeacherAuthor {
   @@index([journalId, normalizedEmail])
   @@index([userId, journalId])
   @@map("journal_teacher_authors")
+}
+
+model ChapterPiVerification {
+  id               String                   @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId        String                   @db.ObjectId
+  chapter          BookChapter             @relation("ChapterPiHistory", fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentFor       BookChapter[]           @relation("CurrentChapterPiVerification")
+  piMembershipId   String                   @db.ObjectId
+  piMembership     BookChapterTeacherAuthor     @relation(fields: [piMembershipId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignedPiId     String?                  @db.ObjectId
+  assignedPi       User?                    @relation("ChapterAssignedPi", fields: [assignedPiId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  status           ChapterPiStatus          @default(PENDING)
+  decidedById      String?                  @db.ObjectId
+  decidedBy        User?                    @relation("ChapterPiDecisionActor", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decisionComment  String?
+  decidedAt        DateTime?
+  supersededAt     DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  editorialReviews ChapterEditorialReview[]
+
+  @@index([bookChapterId, createdAt])
+  @@index([assignedPiId, status, supersededAt, createdAt])
+  @@index([piMembershipId])
+  @@map("book_chapter_pi_verifications")
+}
+
+model ChapterEditorialReview {
+  id               String                 @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId        String                 @db.ObjectId
+  chapter          BookChapter           @relation("ChapterEditorialHistory", fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentFor       BookChapter[]         @relation("CurrentChapterEditorialReview")
+  piVerificationId String                 @db.ObjectId
+  piVerification   ChapterPiVerification  @relation(fields: [piVerificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  contentRevision  Int
+  status           ChapterEditorialStatus @default(PENDING)
+  reviewerId       String?                @db.ObjectId
+  reviewer         User?                  @relation("ChapterEditorialActor", fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decisionComment  String?
+  decidedAt        DateTime?
+  supersededAt     DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  versions         ChapterVersion[]
+
+  @@index([bookChapterId, createdAt])
+  @@index([status, supersededAt, createdAt])
+  @@index([piVerificationId])
+  @@map("book_chapter_editorial_reviews")
+}
+
+model ChapterRequest {
+  id                     String                @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId              String                @db.ObjectId
+  chapter                BookChapter          @relation(fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  type                   ChapterRequestType
+  upgradeTarget          ChapterUpgradeTarget?
+  requesterId            String?               @db.ObjectId
+  requester              User?                 @relation("ChapterRequester", fields: [requesterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  description            String
+  reason                 String
+  proposedChanges        Json?
+  baseContentRevision    Int
+  basePublishedVersionId String?               @db.ObjectId
+  basePublishedVersion   ChapterVersion?       @relation("ChapterRequestBaseVersion", fields: [basePublishedVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  status                 ChapterRequestStatus  @default(PENDING)
+  reviewerId             String?               @db.ObjectId
+  reviewer               User?                 @relation("ChapterRequestReviewer", fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decisionComment        String?
+  decidedAt              DateTime?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  versions               ChapterVersion[]      @relation("ChapterVersionSourceRequest")
+
+  @@index([bookChapterId, type, upgradeTarget, status])
+  @@index([status, createdAt])
+  @@index([requesterId, createdAt])
+  @@index([basePublishedVersionId])
+  @@map("book_chapter_requests")
+}
+
+model ChapterVersion {
+  id                String                  @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId         String                  @db.ObjectId
+  chapter           BookChapter            @relation("ChapterVersionHistory", fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  publishedFor      BookChapter[]          @relation("PublishedChapterVersion")
+  number            Int
+  contentRevision   Int
+  snapshotFormat    Int                     @default(1)
+  snapshot          Json
+  source            ChapterVersionSource
+  reason            String?
+  createdById       String?                 @db.ObjectId
+  createdBy         User?                   @relation("ChapterVersionCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sourceRequestId   String?                 @db.ObjectId
+  sourceRequest     ChapterRequest?         @relation("ChapterVersionSourceRequest", fields: [sourceRequestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  baseForRequests   ChapterRequest[]        @relation("ChapterRequestBaseVersion")
+  editorialReviewId String?                 @db.ObjectId
+  editorialReview   ChapterEditorialReview? @relation(fields: [editorialReviewId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  auditEvents       ChapterAuditEvent[]
+  createdAt         DateTime                @default(now())
+
+  @@unique([bookChapterId, number])
+  @@index([sourceRequestId])
+  @@index([editorialReviewId])
+  @@map("book_chapter_versions")
+}
+
+type ChapterAuditChange {
+  field       String
+  beforeValue String?
+  afterValue  String?
+}
+
+model ChapterAuditEvent {
+  id        String               @id @default(auto()) @map("_id") @db.ObjectId
+  bookChapterId String               @db.ObjectId
+  chapter   BookChapter         @relation(fields: [bookChapterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actorId   String?              @db.ObjectId
+  actor     User?                @relation("ChapterAuditActor", fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actorRole UserRole?
+  action    ChapterAuditAction
+  targetId  String?              @db.ObjectId
+  versionId String?              @db.ObjectId
+  version   ChapterVersion?      @relation(fields: [versionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  comment   String?
+  changes   ChapterAuditChange[]
+  createdAt DateTime             @default(now())
+
+  @@index([bookChapterId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([versionId, action, createdAt])
+  @@map("book_chapter_audit_events")
+}
+
+enum ChapterStudentRole {
+  TEAM_LEAD
+  AUTHOR
+}
+
+enum ChapterFacultyRole {
+  PI
+  CO_PI
+}
+
+enum ChapterAuthorLinkState {
+  UNLINKED
+  LINKED
+  ACCOUNT_REMOVED
+}
+
+enum ChapterPiStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum ChapterEditorialStatus {
+  PENDING
+  UNDER_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum ChapterPublicationState {
+  UNPUBLISHED
+  PUBLISHED
+}
+
+enum ChapterMigrationState {
+  PENDING_BACKFILL
+  NEEDS_REMEDIATION
+  READY
+}
+
+enum ChapterRequestType {
+  UPDATE
+  UPGRADE
+  PUBLISH
+  UNPUBLISH
+}
+
+enum ChapterUpgradeTarget {
+  PAPER_PUBLICATION
+  BOOK_METADATA
+  PAPER_AND_METADATA
+}
+
+enum ChapterRequestStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ChapterVersionSource {
+  INITIAL_PUBLICATION
+  EDITOR_DIRECT_EDIT
+  AUTHOR_REQUEST
+  METADATA_UPGRADE
+  RESTORED_VERSION
+  REPUBLICATION
+  LEGACY_PUBLIC_IMPORT
+}
+
+enum ChapterAuditAction {
+  CREATED
+  SUBMITTED
+  EDITED
+  AUTHOR_REASSIGNED
+  AUTHOR_LINKED
+  AUTHOR_UNLINKED
+  PI_VERIFICATION
+  EDITORIAL_REVIEW
+  REQUEST_CHANGED
+  VERSION_CREATED
+  PUBLISHED
+  UNPUBLISHED
+  SOFT_DELETED
+  RESTORED
+  LEGACY_MIGRATED
 }
 
 model JournalPiVerification {

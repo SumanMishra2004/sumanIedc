@@ -1,3 +1,4 @@
+import { visibleChapterMappings } from '@/lib/research/chapter-queries'
 /**
  * GET    /api/research/grant-in/[id]
  * PATCH  /api/research/grant-in/[id]  — hardened: field allowlists, workflow validation, financial integrity
@@ -70,9 +71,10 @@ export async function GET(
         studentAuthors: { include: { user: true } },
         bills:          { include: { user: true }, orderBy: { createdAt: 'desc' } },
         publicationMappings: {
+          where: visibleChapterMappings(userId, userRole),
           include: {
             journal: true, conference: true,
-            patent: true, bookChapter: true, copyright: true,
+            patent: true, bookChapter: { select: { id: true, title: true, bookChapterStatus: true } }, copyright: true,
           },
         },
       },

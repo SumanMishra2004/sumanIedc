@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import * as React from "react"
 import { IconInnerShadowTop } from "@tabler/icons-react"
@@ -41,6 +41,8 @@ export function AppSidebar({ grants = [], journalRole, ...props }: AppSidebarPro
       if (!journalRole || !canAccessJournalDesk(journalRole)) return items
       const title = journalRole === 'ADMIN' ? 'Journal Analytics' : journalRole === 'SUPERADMIN' ? 'Journal Management' : 'Journal Editorial Desk'
       items.splice(1, 0, { title, url: journalDeskPath, icon: BookOpen })
+      const chapterTitle = journalRole === 'ADMIN' ? 'Book Chapter Analytics' : journalRole === 'SUPERADMIN' ? 'Book Chapter Management' : 'Book Chapter Editorial Desk'
+      items.splice(2, 0, { title: chapterTitle, url: '/dashboard/book-chapters/manage', icon: BookOpen })
       return items
     },
     [userRole, grants, journalRole]

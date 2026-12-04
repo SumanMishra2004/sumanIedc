@@ -1,3 +1,4 @@
+import { canLinkChapterToGrant, visibleChapterMappings } from '@/lib/research/chapter-queries'
 /**
  * POST   /api/research/grant-in/[id]/mapping  — create a grant→publication mapping
  * GET    /api/research/grant-in/[id]/mapping  — list all mappings for this grant
@@ -77,17 +78,13 @@ async function userHasPublicationRelationship(
   publicationType: PublicationType,
   publicationId: string,
 ): Promise<boolean> {
+  if (publicationType === PublicationType.BOOKCHAPTER) return canLinkChapterToGrant(userId, role, publicationId)
   if (isAdminOrHigher(role)) return true
 
   switch (publicationType) {
     case PublicationType.JOURNAL: {
       const sa = await prisma.journalStudentAuthor.findFirst({ where: { journalId: publicationId, userId } })
       const fa = await prisma.journalTeacherAuthor.findFirst({ where: { journalId: publicationId, userId } })
-      return !!(sa || fa)
-    }
-    case PublicationType.BOOKCHAPTER: {
-      const sa = await prisma.bookChapterStudentAuthor.findFirst({ where: { bookChapterId: publicationId, userId } })
-      const fa = await prisma.bookChapterTeacherAuthor.findFirst({ where: { bookChapterId: publicationId, userId } })
       return !!(sa || fa)
     }
     case PublicationType.CONFERENCE: {
@@ -137,7 +134,7 @@ export async function GET(
     }
 
     const mappings = await prisma.grantInMapping.findMany({
-      where: { grantInId: grantId },
+      where: { grantInId: grantId, ...visibleChapterMappings(userId, userRole) },
       include: {
         journal:     { select: { id: true, title: true, journalStatus: true,
                         journalDetails: { select: { journalName: true } } } },
@@ -194,6 +191,9 @@ export async function POST(
       )
     }
 
+    if (publicationType === 'BOOKCHAPTER' && userRole === 'ADMIN') {
+      return NextResponse.json({ error: 'Book Chapter access is limited to analytics' }, { status: 403 })
+    }
     const pubType = publicationType as PublicationType
 
     // ── 1. Verify grant exists ────────────────────────────────────────────────

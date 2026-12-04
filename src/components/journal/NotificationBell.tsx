@@ -128,7 +128,7 @@ export function NotificationBell() {
 
       try {
         const url = new URL(notif.link, window.location.origin)
-        resourceId = url.searchParams.get("id")
+        resourceId = url.searchParams.get("id") ?? (url.pathname.includes("book-chapter") ? url.searchParams.get("paper") : null)
         if (notif.link.includes("journal")) {
           resourceType = "journal"
         } else if (notif.link.includes("book-chapter") || notif.link.includes("book-chapters")) {
@@ -165,7 +165,7 @@ export function NotificationBell() {
               resourceType === "journal"
                 ? data.journal
                 : resourceType === "book-chapter"
-                ? data.bookChapter
+                ? data.data && { ...data.data.paper, ...data.data.venue, title: data.data.title }
                 : data.copyright
             )
           }

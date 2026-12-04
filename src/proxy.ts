@@ -109,7 +109,7 @@ export default auth(async function middleware(req: NextRequest & { auth?: unknow
 
   // ── 1. Always allow public routes ────────────────────────────────────────
   // Journal handlers own their JSON contract and resource-level authorization.
-  if (['/api/research/journal', '/api/admin/journals', '/api/public/journal']
+  if (['/api/research/journal', '/api/admin/journals', '/api/public/journal', '/api/research/book-chapter', '/api/public/book-chapter', '/api/admin/book-chapters']
     .some(path => pathname === path || pathname.startsWith(path + '/'))) {
     return NextResponse.next()
   }
@@ -159,7 +159,7 @@ export default auth(async function middleware(req: NextRequest & { auth?: unknow
 
   // ── 5. ADMIN+ routes ──────────────────────────────────────────────────────
   // The destination checks the current database role, including recent role changes.
-  if (pathname === '/api/admin/events' || pathname.startsWith('/api/admin/events/') || pathname === '/dashboard/admin/journals') {
+  if (pathname === '/api/admin/events' || pathname.startsWith('/api/admin/events/') || pathname === '/dashboard/admin/journals' || pathname === '/dashboard/admin/book-chapters') {
     return NextResponse.next()
   }
   if (matchesAny(pathname, ADMIN_ROUTES)) {

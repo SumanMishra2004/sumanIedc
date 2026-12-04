@@ -72,8 +72,8 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (researchType === 'JOURNAL') {
-      return NextResponse.json({ error: 'Use the authenticated journal workflow', code: 'JOURNAL_WORKFLOW_REQUIRED' }, { status: 409 })
+    if (researchType === 'JOURNAL' || researchType === 'BOOK_CHAPTER') {
+      return NextResponse.json({ error: 'Use the authenticated submission workflow', code: researchType + '_WORKFLOW_REQUIRED' }, { status: 409 })
     }
 
     // Normalise email

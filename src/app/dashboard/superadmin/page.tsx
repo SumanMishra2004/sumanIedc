@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { journalDeskPath } from "@/lib/research/journal-access"
 
 const destinations = [
+  { title: "Book Chapter management", href: "/dashboard/book-chapters/manage", description: "Review chapters, manage publication, and restore deleted records." },
   { title: "Journal management", href: journalDeskPath, description: "Review submissions and manage publication." },
   { title: "Journal analytics", href: journalDeskPath + "?section=analytics", description: "View journal activity and publication trends." },
   { title: "Deleted journals", href: journalDeskPath + "?view=deleted", description: "Review and restore deleted records." },

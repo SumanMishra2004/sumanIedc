@@ -381,6 +381,11 @@ export const SIDEBAR_CONFIG: SidebarNavItem[] = [
     showCount: true,
     items: [
       {
+        title: 'Book Chapter PI Queue',
+        url: '/dashboard/book-chapters?view=piQueue',
+        roles: ['FACULTY'],
+      },
+      {
         title: 'Journal PI Queue',
         url: '/dashboard/journal?view=piQueue',
         roles: ['FACULTY'],

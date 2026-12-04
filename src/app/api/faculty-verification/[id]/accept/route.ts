@@ -142,7 +142,7 @@ async function updateTeacherAuthorStatus(
   }
   switch (researchType) {
     case 'BOOK_CHAPTER':
-      await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: researchId, verificationRequestId: requestId }, data })
+      await tx.bookChapterTeacherAuthor.updateMany({ where: { bookChapterId: researchId, OR: [{ removedAt: null }, { removedAt: { isSet: false } }], verificationRequestId: requestId }, data: { verificationStatus: status } })
       break
     case 'CONFERENCE':
       await tx.conferenceTeacherAuthor.updateMany({ where: { conferenceId: researchId, verificationRequestId: requestId }, data })

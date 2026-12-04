@@ -15,7 +15,7 @@ export default async function Page() {
     {requests.length === 0 && <p className="text-muted-foreground">You have no verification requests.</p>}
     {requests.map(request => <article key={request.id} className="rounded-lg border bg-card p-4">
       <h2 className="font-medium">{request.facultyName}</h2>
-      <p className="text-sm text-muted-foreground">{request.researchType.replaceAll("_", " ")} · {request.status}</p>
+      <p className="text-sm text-muted-foreground">{request.researchType.replaceAll("_", " ")} Â· {request.status}</p>
       {request.rejectionReason && <p>{request.rejectionReason}</p>}
     </article>)}
   </section>

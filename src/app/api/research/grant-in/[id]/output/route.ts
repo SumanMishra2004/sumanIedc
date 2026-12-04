@@ -1,3 +1,4 @@
+import { canLinkChapterToGrant, visibleChapterMappings } from '@/lib/research/chapter-queries'
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -72,6 +73,14 @@ export async function POST(
 
     const { publicationType } = body;
 
+    if (publicationType === 'BOOKCHAPTER' || body.bookChapterId != null) {
+      if (publicationType !== 'BOOKCHAPTER' || [body.patentId, body.journalId, body.conferenceId, body.copyrightId].some(value => value != null)) {
+        return NextResponse.json({ message: 'Invalid chapter mapping' }, { status: 400 });
+      }
+      if (!(await canLinkChapterToGrant(userId, userRole, body.bookChapterId))) {
+        return NextResponse.json({ message: 'Chapter mapping is not permitted' }, { status: 403 });
+      }
+    }
     if (!publicationType) {
       return NextResponse.json(
         { message: "publicationType is required." },
@@ -195,6 +204,14 @@ export async function PATCH(
       );
     }
 
+    if (publicationType === 'BOOKCHAPTER' || body.bookChapterId != null) {
+      if (publicationType !== 'BOOKCHAPTER' || [body.patentId, body.journalId, body.conferenceId, body.copyrightId].some(value => value != null)) {
+        return NextResponse.json({ message: 'Invalid chapter mapping' }, { status: 400 });
+      }
+      if (!(await canLinkChapterToGrant(userId, userRole, body.bookChapterId))) {
+        return NextResponse.json({ message: 'Chapter mapping is not permitted' }, { status: 403 });
+      }
+    }
     if (!publicationType) {
       return NextResponse.json(
         { message: "publicationType is required." },
@@ -208,6 +225,7 @@ export async function PATCH(
     const existingMapping = await prisma.grantInMapping.findFirst({
       where: {
         id: mappingId,
+        ...visibleChapterMappings(userId, userRole),
         grantInId: grantInId, // ✅ ensures correct ownership
       },
     });
@@ -323,6 +341,7 @@ export async function DELETE(
     const mapping = await prisma.grantInMapping.findFirst({
       where: {
         id: mappingId,
+        ...visibleChapterMappings(userId, userRole),
         grantInId: grantInId,
       },
     });
